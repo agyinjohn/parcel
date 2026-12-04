@@ -37,7 +37,7 @@ export const RiderVehicle = () => {
     };
     useEffect(() => { load(); }, []);
 
-    if (error) return <div className="mx-auto max-w-xl p-4"><div className={`${card} text-sm text-red-700`}>{error} <button className="ml-1 underline" onClick={load}>Try again</button></div></div>;
+    if (error) return <div className="mx-auto max-w-xl"><div className={`${card} text-sm text-red-700`}>{error} <button className="ml-1 underline" onClick={load}>Try again</button></div></div>;
     if (!data) return <div className="flex justify-center p-10"><Loader2 className="h-6 w-6 animate-spin text-gray-400" /></div>;
 
     const vehicle = data.vehicle ?? data.available.find((v) => v.id === pickedVehicle) ?? null;
@@ -50,7 +50,7 @@ export const RiderVehicle = () => {
     const canGo = insp?.status === "VERIFIED" && insp.disposition !== "DO_NOT_DISPATCH" && !!data.checkout;
 
     return (
-        <div className="mx-auto max-w-xl space-y-3 px-4 py-4">
+        <div className="mx-auto max-w-xl space-y-3 pb-4">
             {/* Status */}
             <div className={`${card} ${canGo ? "bg-emerald-50 ring-emerald-200" : ""}`}>
                 <div className="flex items-start gap-3">
@@ -172,7 +172,7 @@ const InspectionFlow = ({ vehicleId, assetId, lastOdometer, onCancel, onDone }: 
     };
 
     return (
-        <div className="mx-auto max-w-xl space-y-3 px-4 py-4 pb-28">
+        <div className="mx-auto max-w-xl space-y-3 pb-4 pb-28">
             <button onClick={onCancel} className="flex items-center gap-1 text-sm text-[#ea690c]"><ChevronLeft className="h-4 w-4" />Back</button>
             <div className={card}>
                 <div className="text-base font-semibold">Daily inspection · {assetId}</div>

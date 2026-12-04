@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { LogOut, Package, History, Wallet, Fuel, Building2, Mail, Bike, MapPinOff } from "lucide-react";
+import { LogOut, Package, History, Wallet, Fuel, Building2, Mail, Bike, MapPinOff, RefreshCw } from "lucide-react";
 import { useStation } from "../contexts/StationContext";
 import { UpdateNotificationPopup } from "../components/UpdateNotificationPopup";
 import { BottomSheet, initials } from "../components/rider/RiderUI";
@@ -10,6 +10,7 @@ import authService from "../services/authService";
 import { isNativeApp } from "../native/platform";
 import { giveLocationConsent, onTrackingState, openLocationSettings, retryTracking, setRiderOnline, stopRiderTracking, trackingState, type TrackingState } from "../native/riderTracking";
 import { registerPush, unregisterPush } from "../native/push";
+import { setShellNavigate, tapFeedback } from "../native/appShell";
 
 interface RiderLayoutProps {
     children: React.ReactNode;
@@ -73,6 +74,58 @@ export const RiderLayout: React.FC<RiderLayoutProps> = ({ children }) => {
         return () => document.removeEventListener("visibilitychange", onVisible);
     }, [native]);
 
+    useEffect(() => { setShellNavigate((path) => navigate(path, { replace: true })); }, [navigate]);
+
+    // Pull down at the top of a screen to reload it (Android app only; browsers have their own).
+    const [refreshKey, setRefreshKey] = useState(0);
+    const [pull, setPull] = useState(0);
+    const [refreshing, setRefreshing] = useState(false);
+    const pullRef = useRef({ startY: null as number | null, dist: 0 });
+    useEffect(() => {
+        if (!native) return;
+        const THRESHOLD = 70;
+        const onStart = (e: TouchEvent) => {
+            const blocked = window.scrollY > 0 || document.querySelector('[role="dialog"]');
+            pullRef.current = { startY: blocked ? null : e.touches[0].clientY, dist: 0 };
+        };
+        const onMove = (e: TouchEvent) => {
+            const st = pullRef.current;
+            if (st.startY == null) return;
+            const dy = e.touches[0].clientY - st.startY;
+            st.dist = dy > 0 && window.scrollY <= 0 ? Math.min(110, dy * 0.5) : 0;
+            setPull(st.dist);
+        };
+        const onEnd = () => {
+            const st = pullRef.current;
+            if (st.startY == null) return;
+            const go = st.dist >= THRESHOLD;
+            pullRef.current = { startY: null, dist: 0 };
+            setPull(0);
+            if (go) {
+                tapFeedback("medium");
+                setRefreshing(true);
+                setRefreshKey((k) => k + 1); // re-mounts the screen, which reloads its data
+                window.setTimeout(() => setRefreshing(false), 900);
+            }
+        };
+        window.addEventListener("touchstart", onStart, { passive: true });
+        window.addEventListener("touchmove", onMove, { passive: true });
+        window.addEventListener("touchend", onEnd);
+        window.addEventListener("touchcancel", onEnd);
+        return () => {
+            window.removeEventListener("touchstart", onStart);
+            window.removeEventListener("touchmove", onMove);
+            window.removeEventListener("touchend", onEnd);
+            window.removeEventListener("touchcancel", onEnd);
+        };
+    }, [native]);
+
+    const goTab = (path: string) => {
+        if (path === location.pathname) { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+        tapFeedback();
+        navigate(path, { replace: native && path !== "/rider/dashboard" });
+    };
+
     const handleLogout = async () => {
         const token = authService.getToken();
         await Promise.allSettled([stopRiderTracking(), unregisterPush(token)]);
@@ -106,10 +159,9 @@ export const RiderLayout: React.FC<RiderLayoutProps> = ({ children }) => {
                 className={`sticky top-0 z-40 bg-white/90 backdrop-blur border-b border-black/5 pt-[var(--safe-area-inset-top,env(safe-area-inset-top))] transition-transform duration-200 motion-reduce:transition-none ${barHidden ? "-translate-y-full" : ""}`}
             >
                 <div className="mx-auto max-w-5xl h-14 px-4 flex items-center gap-3">
-                    <img src="/logo-1.png" alt="M&M" className="h-8 w-8 rounded-lg object-cover shadow-sm" />
                     <div className="min-w-0 flex-1 lg:flex-none">
-                        <p className="text-[15px] font-bold leading-tight truncate">{active.title}</p>
-                        <p className="text-[11px] text-gray-500 leading-tight truncate">
+                        <h1 className="text-[19px] font-bold leading-tight tracking-tight truncate">{active.title}</h1>
+                        <p className="text-[12px] text-gray-500 leading-tight truncate">
                             {currentUser?.office?.name ?? "M&M Rider"}
                         </p>
                     </div>
@@ -120,7 +172,7 @@ export const RiderLayout: React.FC<RiderLayoutProps> = ({ children }) => {
                             return (
                                 <button
                                     key={t.path}
-                                    onClick={() => navigate(t.path)}
+                                    onClick={() => goTab(t.path)}
                                     className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-medium transition-colors ${
                                         on ? "bg-gray-100 text-neutral-900" : "text-gray-500 hover:bg-gray-50"
                                     }`}
@@ -133,15 +185,17 @@ export const RiderLayout: React.FC<RiderLayoutProps> = ({ children }) => {
                     </nav>
 
                     <button
-                        onClick={toggleOnline}
+                        onClick={() => { tapFeedback(); void toggleOnline(); }}
                         disabled={savingStatus}
-                        className={`flex items-center gap-1.5 h-8 pl-2 pr-2.5 rounded-full text-xs font-semibold transition-colors disabled:opacity-60 ${
-                            online ? "bg-gray-100 text-gray-700" : "bg-gray-100 text-gray-400"
-                        }`}
-                        aria-pressed={online}
+                        role="switch"
+                        aria-checked={online}
+                        aria-label="Available for deliveries"
+                        className="flex items-center gap-2 h-9 pl-3 pr-1.5 rounded-full bg-gray-100 text-xs font-semibold text-gray-700 disabled:opacity-60 active:scale-[0.97] transition-transform"
                     >
-                        <span className={`h-2 w-2 rounded-full ${online ? "bg-green-500" : "bg-gray-400"}`} />
                         {online ? "Online" : "Offline"}
+                        <span className={`relative h-6 w-10 rounded-full transition-colors ${online ? "bg-green-500" : "bg-gray-300"}`}>
+                            <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-[left] duration-200 ${online ? "left-[18px]" : "left-0.5"}`} />
+                        </span>
                     </button>
                     <button
                         onClick={() => setProfileOpen(true)}
@@ -181,13 +235,27 @@ export const RiderLayout: React.FC<RiderLayoutProps> = ({ children }) => {
                 </div>
             )}
 
+            {native && (pull > 0 || refreshing) && (
+                <div
+                    aria-hidden
+                    className="pointer-events-none fixed inset-x-0 z-30 flex justify-center"
+                    style={{ top: `calc(var(--rider-bar) + ${refreshing ? 14 : pull * 0.6}px)` }}
+                >
+                    <span className={`flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-md ring-1 ring-black/5 ${pull >= 70 || refreshing ? "text-[#ea690c]" : "text-gray-400"}`}>
+                        <RefreshCw className={`h-5 w-5 ${refreshing ? "animate-spin" : ""}`} style={refreshing ? undefined : { transform: `rotate(${pull * 3}deg)` }} />
+                    </span>
+                </div>
+            )}
+
             <main className="mx-auto max-w-md sm:max-w-xl lg:max-w-3xl px-4 pt-3 pb-[calc(var(--safe-area-inset-bottom,env(safe-area-inset-bottom))+6rem)] lg:pb-10">
-                {children}
+                <div key={`${location.pathname}:${refreshKey}`} className="rider-page-in">
+                    {children}
+                </div>
             </main>
 
             {/* Bottom tab bar */}
             <nav
-                className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-black/5 pb-[var(--safe-area-inset-bottom,env(safe-area-inset-bottom))]"
+                className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-black/[0.06] shadow-[0_-1px_12px_rgba(0,0,0,0.04)] pb-[var(--safe-area-inset-bottom,env(safe-area-inset-bottom))]"
                 aria-label="Rider"
             >
                 <div className="mx-auto max-w-md sm:max-w-xl grid grid-cols-5">
@@ -196,14 +264,15 @@ export const RiderLayout: React.FC<RiderLayoutProps> = ({ children }) => {
                         return (
                             <button
                                 key={t.path}
-                                onClick={() => navigate(t.path)}
-                                className={`relative flex flex-col items-center gap-0.5 pt-2.5 pb-2 text-[11px] font-medium ${
-                                    on ? "text-[#ea690c]" : "text-gray-500"
+                                onClick={() => goTab(t.path)}
+                                className={`relative flex flex-col items-center gap-1 pt-2 pb-2.5 text-[11px] ${
+                                    on ? "text-neutral-900 font-semibold" : "text-gray-500 font-medium"
                                 }`}
                                 aria-current={on ? "page" : undefined}
                             >
-                                <span className="flex items-center justify-center h-7 w-12">
-                                    <t.icon className="w-[22px] h-[22px]" strokeWidth={on ? 2.4 : 1.8} />
+                                {/* Material-style indicator behind the active icon */}
+                                <span className={`flex items-center justify-center h-8 w-14 rounded-full transition-colors duration-200 ${on ? "bg-orange-100 text-[#c2560a]" : ""}`}>
+                                    <t.icon className="w-[22px] h-[22px]" strokeWidth={on ? 2.3 : 1.8} />
                                 </span>
                                 {t.label}
                             </button>

@@ -5,6 +5,7 @@ import { useEffect, type ReactNode } from "react";
 import { MapPinIcon, PackageIcon, Phone, UserIcon, XIcon, Navigation } from "lucide-react";
 import type { RiderAssignmentResponse, RiderParcelResponse } from "../../services/riderService";
 import { formatCurrency, formatDateTime } from "../../utils/dataHelpers";
+import { pushBackHandler } from "../../native/appShell";
 
 export const parcelTotal = (p?: RiderParcelResponse | null) =>
     (p?.deliveryCost || 0) + (p?.pickUpCost || 0) + (p?.inboundCost || 0) + (p?.storageCost || 0);
@@ -59,9 +60,12 @@ export const BottomSheet = ({
         document.body.style.overflow = "hidden";
         const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
         window.addEventListener("keydown", onKey);
+        // Android app: the Back button closes the sheet.
+        const removeBack = pushBackHandler(onClose);
         return () => {
             document.body.style.overflow = prev;
             window.removeEventListener("keydown", onKey);
+            removeBack();
         };
     }, [open, onClose]);
 
