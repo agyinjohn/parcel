@@ -21,7 +21,6 @@ import { useStation, normalizeRole } from "../../contexts/StationContext";
 import authService from "../../services/authService";
 import { isCompanyNotActivated } from "../../utils/companyActivation";
 import { isNativeApp } from "../../native/platform";
-import { setStatusBarOnColour } from "../../native/appShell";
 
 export const Login = (): JSX.Element => {
   const [showPassword, setShowPassword] = useState(false);
@@ -36,11 +35,7 @@ export const Login = (): JSX.Element => {
   const { setUser, setStation, isAuthenticated, userRole } = useStation();
   // In the Android rider app, the sign-in screen is the app's own (no website marketing or sign-up link).
   const native = isNativeApp();
-  useEffect(() => {
-    if (!native) return;
-    setStatusBarOnColour(true);
-    return () => setStatusBarOnColour(false);
-  }, [native]);
+
 
   // Redirect if already authenticated
   useEffect(() => {
@@ -291,13 +286,15 @@ export const Login = (): JSX.Element => {
       </div>
 
       {/* RIGHT SIDE - Login Form */}
-      <div className="flex w-full flex-1 items-start justify-center overflow-y-auto bg-white px-4 py-8 sm:items-center sm:px-6 lg:w-[55%] lg:min-h-screen lg:p-8">
+      <div className={native
+        ? "flex min-h-[100dvh] w-full flex-1 items-center justify-center bg-white px-6 pt-[var(--safe-area-inset-top,env(safe-area-inset-top))] pb-[calc(var(--safe-area-inset-bottom,env(safe-area-inset-bottom))+1rem)]"
+        : "flex w-full flex-1 items-start justify-center overflow-y-auto bg-white px-4 py-8 sm:items-center sm:px-6 lg:w-[55%] lg:min-h-screen lg:p-8"}>
         <div className="mx-auto w-full max-w-md min-w-0">
           {native && (
-            <div className="-mx-4 -mt-8 mb-6 rounded-b-[2rem] bg-gradient-to-b from-[#ea690c] to-[#f07a26] px-6 pb-10 pt-[calc(var(--safe-area-inset-top,env(safe-area-inset-top))+3rem)] text-white">
-              <img src="/parcelflow-icon-192.png" alt="" className="h-16 w-16 rounded-2xl shadow-lg ring-1 ring-white/30" />
-              <h1 className="mt-5 text-[28px] font-extrabold leading-tight tracking-tight">ParcelFlow Rider</h1>
-              <p className="mt-1.5 text-[15px] text-white/85">Sign in with the phone number your station registered you with.</p>
+            <div className="mb-8 flex flex-col items-center text-center">
+              <img src="/parcelflow-icon-192.png" alt="" className="h-14 w-14 rounded-2xl" />
+              <h1 className="mt-4 text-2xl font-bold tracking-tight text-neutral-900">ParcelFlow Rider</h1>
+              <p className="mt-1 text-sm text-gray-500">Sign in to start your deliveries</p>
             </div>
           )}
           {/* Mobile logo */}
@@ -308,7 +305,7 @@ export const Login = (): JSX.Element => {
             </div>
           </div>
 
-          <div className={native ? "px-1" : "rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm sm:p-8"}>
+          <div className={native ? "" : "rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm sm:p-8"}>
             <div className={native ? "hidden" : "mb-7"}>
               <h2 className="text-2xl font-extrabold tracking-tight text-neutral-900 sm:text-3xl">Welcome back</h2>
               <p className="mt-1.5 text-sm text-gray-500 sm:text-base">Sign in to access your dashboard.</p>
@@ -435,10 +432,8 @@ export const Login = (): JSX.Element => {
               </form>
 
               {native ? (
-                <p className="mt-8 text-center text-xs leading-relaxed text-gray-400">
-                  Can't sign in? Ask your station manager to check your account.
-                  <br />
-                  ParcelFlow Rider {import.meta.env.VITE_APP_VERSION ?? "1.0.0"}
+                <p className="mt-6 text-center text-xs text-gray-400">
+                  Can't sign in? Ask your station manager.
                 </p>
               ) : (<>
               <p className="mt-6 text-center text-sm text-gray-500">
