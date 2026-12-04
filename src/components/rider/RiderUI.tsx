@@ -126,15 +126,21 @@ export const parcelTone = (p?: RiderParcelResponse) =>
 export const parcelStatusLabel = (p?: RiderParcelResponse) =>
     p?.cancelled ? "Cancelled" : p?.returned ? "Returned" : p?.delivered ? "Delivered" : "To deliver";
 
-/** Square icon button used for call / directions. */
-export const IconAction = ({ href, label, children }: { href?: string; label: string; children: ReactNode }) => {
+/** Square icon button used for call / directions. `onClick`, when given, replaces following the link. */
+export const IconAction = ({ href, label, children, onClick }: { href?: string; label: string; children: ReactNode; onClick?: () => void }) => {
     return (
         <a
             href={href}
             target={href?.startsWith("http") ? "_blank" : undefined}
             rel="noreferrer"
             aria-label={label}
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => {
+                e.stopPropagation();
+                if (onClick) {
+                    e.preventDefault();
+                    onClick();
+                }
+            }}
             className={`h-10 w-10 shrink-0 rounded-xl flex items-center justify-center active:scale-95 transition bg-gray-100 text-gray-700 ${href ? "" : "opacity-40 pointer-events-none"}`}
         >
             {children}

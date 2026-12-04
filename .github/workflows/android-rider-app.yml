@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       backend:
-        description: "Backend the app talks to"
+        description: "Backend the app talks to (demo = built-in sample data; in-app navigation drives the route by itself)"
         type: choice
-        options: [production, test]
+        options: [production, test, demo]
         default: test
   push:
     paths:
@@ -45,7 +45,11 @@ jobs:
           VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
           VITE_PUSH_ENABLED: ${{ secrets.GOOGLE_SERVICES_JSON != '' && '1' || '' }}
         run: |
-          if [ "${{ github.event.inputs.backend || 'test' }}" = "production" ]; then npx vite build; else npx vite build --mode staging; fi
+          case "${{ github.event.inputs.backend || 'test' }}" in
+            production) npx vite build ;;
+            demo) npx vite build --mode mock ;;
+            *) npx vite build --mode staging ;;
+          esac
           npx cap sync android
 
       - name: Firebase config (push notifications)
@@ -54,8 +58,19 @@ jobs:
         if: env.GOOGLE_SERVICES_JSON != ''
         run: echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
 
+      - name: Fixed signing key for test builds
+        # The Navigation SDK key is locked to the app's signing certificate (SHA-1). GitHub makes a new
+        # debug key on every run, so keep one as a secret (base64 of a debug.keystore) to keep the SHA-1 fixed.
+        env:
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        if: env.ANDROID_DEBUG_KEYSTORE_BASE64 != ''
+        run: mkdir -p ~/.android && echo "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
+
       - name: Build the APK
         working-directory: android
+        env:
+          # Optional: Android key with the Navigation SDK enabled. Without it, "Navigate" opens Google Maps.
+          GOOGLE_NAV_API_KEY: ${{ secrets.GOOGLE_NAV_API_KEY }}
         run: ./gradlew assembleDebug --no-daemon
 
       - uses: actions/upload-artifact@v4

@@ -6,12 +6,12 @@ The rider screens (My deliveries, History, Earnings, My bike, Fuel) packaged as 
 
 | | Browser | Android app |
 |---|---|---|
-| Directions | Opens Google Maps directions; rider taps Start | **"Navigate to next stop"** starts Google Maps voice navigation straight away |
+| Directions | Opens Google Maps directions; rider taps Start | **Turn-by-turn inside the app** (Google Navigation SDK), then straight into "Confirm delivery" on arrival. Without the Navigation SDK key it starts Google Maps voice navigation instead |
 | Rider location | Only from the bike's GPS tracker | Also the **phone's GPS**, with the screen off or the app in the background, while the rider is online and has deliveries |
 | New delivery alerts | None when the page is closed | **Push notifications** (once Firebase is set up) |
 | Phone and Maps links | Open in the browser | Open the dialer, SMS, WhatsApp and Maps apps |
 
-In-app turn-by-turn (Google Navigation SDK) is the next step, once the client confirms the Navigation SDK and its billing (see "Next steps").
+In-app turn-by-turn needs a Navigation SDK key from the client's Google Cloud project (see "In-app navigation" below). Until the app is built with one, the Navigate buttons open Google Maps.
 
 ---
 
@@ -44,6 +44,30 @@ After changing web code, `npm run android:sync` (or `:test`) copies the new buil
 | Google Maps key | `VITE_GOOGLE_MAPS_API_KEY` in `.env` locally, or the repository secret of the same name for GitHub builds. If the key is restricted by website, add **`https://localhost/*`** (the app's own address). |
 | App ID | `com.mandm.parcelflow.rider` (`capacitor.config.json`). It can't be changed after the first Play Store release. |
 | Name, icon, splash | `android/app/src/main/res` (generated from `public/parcelflow-icon-maskable-512.png`). |
+
+---
+
+## In-app navigation (Google Navigation SDK)
+
+**What the rider sees**
+1. On My deliveries, the rider taps **Navigate to next stop** (or the arrow on any delivery with a pin).
+2. The first time only: Google's navigation terms, which the rider must accept (Google requires this).
+3. A full-screen map with spoken turn-by-turn directions, using motorbike routes where Google offers them and car routes elsewhere. The screen stays on. **End** or the back button returns to the deliveries.
+4. On arrival: a **You've arrived** card. **Record the delivery** returns to ParcelFlow with **Confirm delivery** already open for that parcel.
+
+If in-app navigation can't start (no key in the build, key not authorised, no network), Google Maps opens instead, as before. If the rider declines Google's terms, nothing else opens.
+
+**Setup (in the client's Google Cloud project, with billing on)**
+1. APIs & Services → enable **Navigation SDK**. Google charges for it by use; check the current Navigation SDK pricing in the console before going live.
+2. Credentials → create an API key just for the app. Application restriction: **Android apps**, package `com.mandm.parcelflow.rider`, plus the **SHA-1** of each certificate that signs the app:
+   - test APKs from GitHub: the debug keystore saved in the `ANDROID_DEBUG_KEYSTORE_BASE64` secret (create one with `keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -validity 10000 -dname "CN=Android Debug"`, store `base64 -w0 debug.keystore`, and read the SHA-1 with `keytool -list -v -keystore debug.keystore -storepass android`);
+   - Google Play: the **app signing key** SHA-1 from Play Console → App integrity (and the upload key).
+   API restriction: Navigation SDK (and Maps SDK for Android).
+3. Put the key in the build: GitHub secret **`GOOGLE_NAV_API_KEY`**, or `GOOGLE_NAV_API_KEY=...` in `android/local.properties` for local builds. This is a separate key from the website's `VITE_GOOGLE_MAPS_API_KEY`.
+
+**Trying it without riding:** the demo build (Run workflow → `demo`, or `npx vite build --mode mock`) uses sample deliveries and makes the navigation screen drive along the route by itself. It still needs the key.
+
+**Code:** `android/app/src/main/java/com/mandm/parcelflow/rider/navigation/` (the native screen and the `RiderNavigation` plugin) and `src/native/navigation.ts`. The SDK is version 7.9.1, the newest that builds with the project's Android Gradle Plugin 8.13; version 8 needs AGP 9.
 
 ---
 
@@ -121,5 +145,5 @@ Send with the Firebase Admin SDK (HTTP v1 API) to the rider's tokens:
 
 1. **Backend:** CORS, then `POST /api-rider/locations`; push endpoints once Firebase is set up.
 2. **Client:** Firebase project; Google Play developer account (in the client's name); privacy policy page.
-3. **Navigation inside the app:** Google Navigation SDK for Android in the client's Google Cloud project, with billing agreed. Then we add a native screen that guides the rider stop by stop without leaving ParcelFlow.
+3. **Navigation inside the app:** built. The client enables the Navigation SDK and creates the Android key (see "In-app navigation"), then we test it on riders' phones.
 4. **Test on riders' phones** (especially battery savers on Tecno, Infinix, Samsung: riders may need to set ParcelFlow Rider to "No restrictions" in battery settings so tracking isn't stopped).
