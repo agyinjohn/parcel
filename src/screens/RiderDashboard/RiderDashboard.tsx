@@ -517,7 +517,7 @@ export const RiderDashboard = (): JSX.Element => {
                                 className="h-9 rounded-xl border border-gray-200 bg-white text-neutral-800 text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98]"
                             >
                                 <Route className="w-4 h-4" />
-                                {routeLinks.length === 1 ? "Whole route in Maps" : `Stops ${l.from}–${l.to}`}
+                                {routeLinks.length === 1 ? "Whole route in Maps" : l.from === l.to ? `Stop ${l.from}` : `Stops ${l.from}–${l.to}`}
                             </a>
                         ))}
                     </div>
