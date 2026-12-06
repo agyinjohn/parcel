@@ -444,6 +444,13 @@ See the service type for the exact shape. It includes:
 - training required, authorised, assessed and passed;
 - exits in the last 12 months;
 - the attention lists: check-ins due, ready to sign off, refreshers due in 30 days, untrained staff working, leave pending, open cases, open exits with the outstanding count, incomplete files, contracts ending in 45 days, late and absent today, and critical roles without a backup.
+- `charts`, the figures behind the dashboard charts (all scoped like the rest):
+  - `attendanceByDay`: one row per date in the last 30 days that has rostered staff (days off left out), with counts `onTime` (present or excused), `late`, `absent` and `onLeave`;
+  - `trainingBySkill`: for each skill that working staff need, how many are `signedOff`, `refresherDue` (refresher due or overdue), `inProgress` (in training, retrain or ready to sign off) and `notStarted`;
+  - `leaveByType`: approved or taken leave starting in the last 90 days, grouped by type, with total working `days` and `requests`;
+  - `reviewBands`: each person's latest final review, counted by band (`Unsatisfactory` below 55, `Needs improvement` 55–69, `Good` 70–84, `Excellent` 85+), all four bands always returned.
+
+  If `charts` is missing, the dashboard still loads and shows empty charts.
 
 ### `GET /payroll-input?month=yyyy-mm&officeId` (admin) → `PayrollInputRow[]`
 

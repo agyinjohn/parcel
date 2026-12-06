@@ -345,6 +345,38 @@ export const registerPeople = (on: On, ctx: Ctx) => {
     on("post", /^\/api-(rider|frontdesk|call-center|admin)\/people\/me\/uploads$/, upload);
 
     // ── Overview ────────────────────────────────────────────────
+    const overviewCharts = (working: Employee[], ids: Set<string>, recs: TrainingRecord[], now: number) => {
+        const days = new Map<string, { date: string; onTime: number; late: number; absent: number; onLeave: number }>();
+        S.attendance.filter((a) => ids.has(a.employeeId) && a.date >= iso(now - 30 * DAY_MS) && a.date <= iso(now) && a.status !== "OFF").forEach((a) => {
+            const d = days.get(a.date) ?? { date: a.date, onTime: 0, late: 0, absent: 0, onLeave: 0 };
+            if (a.status === "LATE") d.late++; else if (a.status === "ABSENT") d.absent++; else if (a.status === "ON_LEAVE") d.onLeave++; else d.onTime++;
+            days.set(a.date, d);
+        });
+        const skills = [...new Set(working.flatMap((e) => competenciesFor(e.role).map((c) => c.key)))];
+        const trainingBySkill = skills.map((key) => {
+            const row = { competency: key, signedOff: 0, inProgress: 0, refresherDue: 0, notStarted: 0 };
+            working.filter((e) => competenciesFor(e.role).some((c) => c.key === key)).forEach((e) => {
+                const st = trainingState(recs.find((r) => r.employeeId === e.id && r.competency === key), now);
+                if (st === "AUTHORISED") row.signedOff++; else if (st === "REFRESHER_DUE" || st === "LAPSED") row.refresherDue++; else if (st === "NOT_STARTED") row.notStarted++; else row.inProgress++;
+            });
+            return row;
+        });
+        const leave = new Map<string, { type: LeaveRequest["type"]; days: number; requests: number }>();
+        S.leave.filter((l) => ids.has(l.employeeId) && (l.status === "APPROVED" || l.status === "TAKEN") && l.from >= iso(now - 90 * DAY_MS)).forEach((l) => {
+            const x = leave.get(l.type) ?? { type: l.type, days: 0, requests: 0 };
+            x.days += l.days; x.requests++; leave.set(l.type, x);
+        });
+        const bands = ["Unsatisfactory", "Needs improvement", "Good", "Excellent"] as const;
+        const latest = new Map<string, Review>();
+        S.reviews.filter((r) => ids.has(r.employeeId) && r.status === "FINAL").forEach((r) => { const p = latest.get(r.employeeId); if (!p || r.period > p.period) latest.set(r.employeeId, r); });
+        const banded = [...latest.values()].map((r) => { const card = scorecardFor(r.role, S.settings.scorecards); return card ? reviewTotal(card, r.scores).band : null; });
+        return {
+            attendanceByDay: [...days.values()].sort((a, b) => (a.date < b.date ? -1 : 1)),
+            trainingBySkill,
+            leaveByType: [...leave.values()].sort((a, b) => b.days - a.days),
+            reviewBands: bands.map((band) => ({ band, count: banded.filter((b) => b === band).length })),
+        };
+    };
     on("get", new RegExp(`${P}/overview$`), ({ params, match }) => {
         refreshCritical();
         const now = Date.now();
@@ -363,6 +395,7 @@ export const registerPeople = (on: On, ctx: Ctx) => {
             attendance30: { attendanceRate: sum.attendanceRate, punctualityRate: sum.punctualityRate, absences: sum.absent, lates: sum.late },
             training: { required: required.length, authorised: required.filter(({ e, c }) => ["AUTHORISED", "REFRESHER_DUE"].includes(trainingState(recs.find((r) => r.employeeId === e.id && r.competency === c.key), now))).length, assessed: recs.filter((r) => r.assessedAt).length, passed: recs.filter((r) => r.assessmentPassed).length },
             exitsLast12Months: S.exits.filter((x) => ids.has(x.employeeId) && x.createdAt > now - 365 * DAY_MS).length,
+            charts: overviewCharts(working, ids, recs, now),
             attention: {
                 checkInsDue: S.probations.filter((p) => ids.has(p.employeeId) && !p.decision).flatMap((p) => probationSchedule(p, now).filter((c) => c.state === "DUE" || c.state === "OVERDUE").map((c) => ({ employeeId: p.employeeId, name: emp(p.employeeId).name, label: c.label, dueOn: c.dueOn, overdue: c.state === "OVERDUE" }))),
                 readyToSignOff: recs.filter((r) => trainingState(r, now) === "READY_TO_AUTHORISE").map((r) => ({ employeeId: r.employeeId, name: emp(r.employeeId).name, competency: r.competency })),

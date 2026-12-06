@@ -11,7 +11,7 @@ import { API_ENDPOINTS } from "../config/api";
 import type { Result } from "./fleetService";
 import type {
     Accountability, AttendanceRow, AttendanceStatus, CaseKind, CaseNote, CaseStatus, ClearanceKey, DisciplinaryOutcome, EmployeeStatus, EmploymentType,
-    FileDoc, FileDocType, GrievanceCategory, HrCase, LeaveRequest, MovementKind, MovementStatus, PeopleSettings, PipCheckpoint, Probation,
+    FileDoc, FileDocType, GrievanceCategory, HrCase, LeaveRequest, LeaveType, MovementKind, MovementStatus, PeopleSettings, PipCheckpoint, Probation,
     ProbationCheckIn, ProbationDecision, Readiness, Review, ReviewScore, SeparationType, StaffRole, TrainingRecord,
 } from "../utils/peopleRules";
 
@@ -149,6 +149,17 @@ export interface PeopleOverview {
     attendance30: { attendanceRate: number | null; punctualityRate: number | null; absences: number; lates: number };
     training: { required: number; authorised: number; assessed: number; passed: number };
     exitsLast12Months: number;
+    /** Figures for the dashboard charts. */
+    charts?: {
+        /** One row per working day in the last 30 days (days off left out). */
+        attendanceByDay: { date: string; onTime: number; late: number; absent: number; onLeave: number }[];
+        /** Staff who need each skill (working staff only), by where they are with it. */
+        trainingBySkill: { competency: string; signedOff: number; inProgress: number; refresherDue: number; notStarted: number }[];
+        /** Approved or taken leave starting in the last 90 days. */
+        leaveByType: { type: LeaveType; days: number; requests: number }[];
+        /** Latest final review per person, by band. */
+        reviewBands: { band: "Unsatisfactory" | "Needs improvement" | "Good" | "Excellent"; count: number }[];
+    };
     attention: {
         checkInsDue: { employeeId: string; name: string; label: string; dueOn: number; overdue: boolean }[];
         readyToSignOff: { employeeId: string; name: string; competency: string }[];

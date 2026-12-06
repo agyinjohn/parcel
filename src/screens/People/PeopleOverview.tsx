@@ -1,5 +1,6 @@
 import peopleService from "../../services/peopleService";
-import { EMPLOYEE_STATUS_LABEL, ROLE_LABEL, type EmployeeStatus, type StaffRole } from "../../utils/peopleRules";
+import { ROLE_LABEL, type StaffRole } from "../../utils/peopleRules";
+import { AttendanceChart, CountBars, ReviewBandsChart, TrainingChart, leaveRows, roleRows, statusRows } from "./HrCharts";
 import { Card, Empty, ErrorNote, Loading, Stat, day, useLoad } from "../Fleet/fleetUi";
 import { usePeople } from "./PeopleHub";
 import { AttentionRow, compLabel, pct } from "./peopleUi";
@@ -11,6 +12,7 @@ export const PeopleOverview = () => {
     if (o.error || !o.data) return <ErrorNote message={o.error ?? "Couldn't load"} onRetry={o.reload} />;
     const d = o.data;
     const a = d.attention;
+    const ch = d.charts;
     const trainedPct = d.training.required ? d.training.authorised / d.training.required : null;
     const passRate = d.training.assessed ? d.training.passed / d.training.assessed : null;
     const items = [
@@ -33,30 +35,49 @@ export const PeopleOverview = () => {
             </div>
 
             <div className="grid gap-4 lg:grid-cols-3">
-                <Card title="Needs attention" className="lg:col-span-2">
-                    {items.length === 0 ? <Empty>Nothing waiting. Everyone working is signed off and up to date.</Empty> : (
-                        <ul className="divide-y divide-[#eef0f2]">{items.map((i) => <AttentionRow key={i.key} tone={i.tone} onClick={i.onClick}>{i.text}</AttentionRow>)}</ul>
-                    )}
+                <Card title="Attendance, last 30 days" className="lg:col-span-2" actions={<button className="text-xs font-medium text-[#ea690c] hover:underline" onClick={() => go("attendance")}>Open register</button>}>
+                    <AttendanceChart data={ch?.attendanceByDay ?? []} />
+                </Card>
+                <Card title="Waiting for a decision">
+                    <ul className="divide-y divide-[#eef0f2]">
+                        <AttentionRow tone={a.leavePending ? "amber" : "green"} onClick={() => go("leave")}>{a.leavePending} leave request{a.leavePending === 1 ? "" : "s"} to decide</AttentionRow>
+                        <AttentionRow tone={a.openCases ? "amber" : "green"} onClick={() => go("cases")}>{a.openCases} open case{a.openCases === 1 ? "" : "s"} (plans, discipline, concerns)</AttentionRow>
+                        <AttentionRow tone={a.filesIncomplete ? "amber" : "green"} onClick={() => go("staff", { filter: "incomplete" })}>{a.filesIncomplete} personnel file{a.filesIncomplete === 1 ? "" : "s"} incomplete</AttentionRow>
+                        <AttentionRow tone={a.backupsMissing ? "red" : "green"} onClick={() => go("staff", { filter: "backups" })}>{a.backupsMissing} critical role{a.backupsMissing === 1 ? "" : "s"} with no backup</AttentionRow>
+                        <AttentionRow tone={a.untrainedWorking.length ? "red" : "green"} onClick={() => go("staff", { filter: "untrained" })}>{a.untrainedWorking.length} working without a sign-off</AttentionRow>
+                    </ul>
+                </Card>
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-3">
+                <Card title="Training sign-off by skill" className="lg:col-span-2" actions={<button className="text-xs font-medium text-[#ea690c] hover:underline" onClick={() => go("training")}>Open matrix</button>}>
+                    <TrainingChart data={ch?.trainingBySkill ?? []} />
                 </Card>
                 <div className="space-y-4">
-                    <Card title="Waiting for a decision">
-                        <ul className="divide-y divide-[#eef0f2]">
-                            <AttentionRow tone={a.leavePending ? "amber" : "green"} onClick={() => go("leave")}>{a.leavePending} leave request{a.leavePending === 1 ? "" : "s"} to decide</AttentionRow>
-                            <AttentionRow tone={a.openCases ? "amber" : "green"} onClick={() => go("cases")}>{a.openCases} open case{a.openCases === 1 ? "" : "s"} (plans, discipline, concerns)</AttentionRow>
-                            <AttentionRow tone={a.filesIncomplete ? "amber" : "green"} onClick={() => go("staff", { filter: "incomplete" })}>{a.filesIncomplete} personnel file{a.filesIncomplete === 1 ? "" : "s"} incomplete</AttentionRow>
-                            <AttentionRow tone={a.backupsMissing ? "red" : "green"} onClick={() => go("staff", { filter: "backups" })}>{a.backupsMissing} critical role{a.backupsMissing === 1 ? "" : "s"} with no backup</AttentionRow>
-                        </ul>
-                    </Card>
+                    <Card title="Staff by role"><CountBars rows={roleRows(d.byRole)} unit="staff" empty="No staff yet." onPick={(r) => go("staff", { role: r })} /></Card>
                     <Card title="Staff by status">
-                        <ul className="space-y-1 px-4 py-3 text-sm">
-                            {Object.entries(d.byStatus).map(([s, n]) => (
-                                <li key={s} className="flex justify-between"><span>{EMPLOYEE_STATUS_LABEL[s as EmployeeStatus]}</span><span className="font-medium">{n}</span></li>
-                            ))}
-                            <li className="flex justify-between border-t pt-1 text-xs text-[#6b7280]"><span>Exits in the last 12 months</span><span>{d.exitsLast12Months}</span></li>
-                        </ul>
+                        <CountBars rows={statusRows(d.byStatus)} unit="staff" empty="No staff yet." onPick={(st) => go("staff", { status: st })} />
+                        <p className="border-t px-4 py-2 text-xs text-[#6b7280]">Exits in the last 12 months: <b className="text-neutral-800">{d.exitsLast12Months}</b></p>
                     </Card>
                 </div>
             </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+                <Card title="Leave taken by type, last 90 days" actions={<button className="text-xs font-medium text-[#ea690c] hover:underline" onClick={() => go("leave")}>Open leave</button>}>
+                    <CountBars rows={leaveRows(ch?.leaveByType ?? [])} unit="days" empty="No leave taken in the last 90 days." />
+                    <p className="border-t px-4 py-2 text-xs text-[#6b7280]">Working days, approved or taken.</p>
+                </Card>
+                <Card title="Latest review scores" actions={<button className="text-xs font-medium text-[#ea690c] hover:underline" onClick={() => go("performance")}>Open reviews</button>}>
+                    <ReviewBandsChart data={ch?.reviewBands ?? []} />
+                    <p className="border-t px-4 py-2 text-xs text-[#6b7280]">Each person's latest final review, by band.</p>
+                </Card>
+            </div>
+
+            <Card title={`Needs attention (${items.length})`}>
+                {items.length === 0 ? <Empty>Nothing waiting. Everyone working is signed off and up to date.</Empty> : (
+                    <ul className="divide-y divide-[#eef0f2]">{items.map((i) => <AttentionRow key={i.key} tone={i.tone} onClick={i.onClick}>{i.text}</AttentionRow>)}</ul>
+                )}
+            </Card>
         </div>
     );
 };

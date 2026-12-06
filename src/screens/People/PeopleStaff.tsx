@@ -17,8 +17,8 @@ export const PeopleStaff = () => {
     const { staff, reloadStaff, isAdmin, openFile, officeId } = usePeople();
     const [params] = useSearchParams();
     const [q, setQ] = useState("");
-    const [role, setRole] = useState("");
-    const [status, setStatus] = useState("");
+    const [role, setRole] = useState(params.get("role") ?? "");
+    const [status, setStatus] = useState(params.get("status") ?? "");
     const [quick, setQuick] = useState(params.get("filter") ?? "");
     const [adding, setAdding] = useState(false);
     const list = useMemo(() => staff.filter((e) =>
