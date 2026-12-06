@@ -1,9 +1,15 @@
 import { FleetHub } from "./screens/Fleet/FleetHub";
-import { PeopleHub } from "./screens/People/PeopleHub";
-import { MyHR } from "./screens/People/MyHR";
+import { lazy, Suspense, type ReactNode } from "react";
 import { HrLayout } from "./layouts/HrLayout";
 import { RiderVehicle } from "./screens/RiderVehicle/RiderVehicle";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+
+// HR screens (and the chart library they use) load only when opened, keeping the main download small.
+const PeopleHub = lazy(() => import("./screens/People/PeopleHub").then((m) => ({ default: m.PeopleHub })));
+const MyHR = lazy(() => import("./screens/People/MyHR").then((m) => ({ default: m.MyHR })));
+const Lazy = ({ children }: { children: ReactNode }) => (
+    <Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center text-sm text-gray-500" role="status">Loading…</div>}>{children}</Suspense>
+);
 import { isNativeApp } from "./native/platform";
 import { StationProvider } from "./contexts/StationContext";
 import { LocationProvider } from "./contexts/LocationContext";
@@ -171,10 +177,10 @@ export const App = (): JSX.Element => {
                               <Route path="/delivery/financial" element={<ProtectedRoute allowedRoles={["MANAGER"]}><DeliveryLayout><FinancialDashboard /></DeliveryLayout></ProtectedRoute>} />
                               <Route path="/delivery/fleet" element={<ProtectedRoute allowedRoles={["MANAGER"]}><DeliveryLayout><FleetHub /></DeliveryLayout></ProtectedRoute>} />
                               <Route path="/hr" element={<Navigate to="/hr/dashboard" replace />} />
-                              <Route path="/hr/:section" element={<ProtectedRoute allowedRoles={["MANAGER", ...ADMIN_ROLES]}><HrLayout><PeopleHub /></HrLayout></ProtectedRoute>} />
+                              <Route path="/hr/:section" element={<ProtectedRoute allowedRoles={["MANAGER", ...ADMIN_ROLES]}><HrLayout><Lazy><PeopleHub /></Lazy></HrLayout></ProtectedRoute>} />
                               <Route path="/delivery/people" element={<Navigate to="/hr/dashboard" replace />} />
-                              <Route path="/delivery/my-hr" element={<ProtectedRoute allowedRoles={DELIVERY_ROLES}><DeliveryLayout><MyHR /></DeliveryLayout></ProtectedRoute>} />
-                              <Route path="/parcel/my-hr" element={<ProtectedRoute allowedRoles={PARCEL_ROLES}><ParcelLayout><MyHR /></ParcelLayout></ProtectedRoute>} />
+                              <Route path="/delivery/my-hr" element={<ProtectedRoute allowedRoles={DELIVERY_ROLES}><DeliveryLayout><Lazy><MyHR /></Lazy></DeliveryLayout></ProtectedRoute>} />
+                              <Route path="/parcel/my-hr" element={<ProtectedRoute allowedRoles={PARCEL_ROLES}><ParcelLayout><Lazy><MyHR /></Lazy></ParcelLayout></ProtectedRoute>} />
                               <Route path="/delivery/fuel-requests" element={<ProtectedRoute allowedRoles={["MANAGER"]}><DeliveryLayout><AdminFuelRequests /></DeliveryLayout></ProtectedRoute>} />
                               <Route path="/delivery/call-center" element={<ProtectedRoute allowedRoles={DELIVERY_ROLES}><DeliveryLayout><PreDeliveryQueue /></DeliveryLayout></ProtectedRoute>} />
                               <Route path="/delivery/call-center/follow-up" element={<ProtectedRoute allowedRoles={["CALLER"]}><DeliveryLayout><PostDeliveryFollowUp /></DeliveryLayout></ProtectedRoute>} />
@@ -231,7 +237,7 @@ export const App = (): JSX.Element => {
                               <Route path="/rider/history" element={<ProtectedRoute allowedRoles={["RIDER"]}><RiderLayout><RiderHistory /></RiderLayout></ProtectedRoute>} />
                               <Route path="/rider/earnings" element={<ProtectedRoute allowedRoles={["RIDER"]}><RiderLayout><RiderEarnings /></RiderLayout></ProtectedRoute>} />
                               <Route path="/rider/vehicle" element={<ProtectedRoute allowedRoles={["RIDER"]}><RiderLayout><RiderVehicle /></RiderLayout></ProtectedRoute>} />
-                              <Route path="/rider/me" element={<ProtectedRoute allowedRoles={["RIDER"]}><RiderLayout><MyHR /></RiderLayout></ProtectedRoute>} />
+                              <Route path="/rider/me" element={<ProtectedRoute allowedRoles={["RIDER"]}><RiderLayout><Lazy><MyHR /></Lazy></RiderLayout></ProtectedRoute>} />
                               <Route path="/rider/fuel-request" element={<ProtectedRoute allowedRoles={["RIDER"]}><RiderLayout><RiderFuelRequest /></RiderLayout></ProtectedRoute>} />
 
                               {/* ════════════════════════════════
