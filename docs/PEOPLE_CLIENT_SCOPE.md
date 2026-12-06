@@ -15,7 +15,7 @@ This covers SOP Volume 9 (People, HR & Training) in ParcelFlow. It lists what th
 - Give their side of a disciplinary case before anything is decided (HR-018).
 - Raise a concern (HR-024). Concerns about their own manager, harassment and safety go straight to HQ and are hidden from the branch manager.
 
-**For branch managers (People & Training, their own station)**
+**For branch managers (the HR Dashboard, their own station)**
 - **Overview:** attendance and punctuality for 30 days, training sign-off and pass rate, and a "needs attention" list. The list covers people working without sign-off, overdue probation check-ins, people ready to sign off, refreshers due, contracts ending, exits with clearance open, leave waiting and incomplete files.
 - **Attendance register (HR-012):** who's in, late or absent today or on any past day. Corrections need a reason, and the reason and the person who made the change are kept.
 - **Staff and personnel files (HR-007 to HR-009, Appendix A):**
@@ -107,7 +107,7 @@ This covers SOP Volume 9 (People, HR & Training) in ParcelFlow. It lists what th
 | 7 | **Payroll system.** What do you use, and in what format does it take the monthly input? | CSV export |
 | 8 | **Recognition rewards.** The minimum score, and whether there are cash rewards (HQ approves them). | Score 85+; cash approved by HQ |
 
-All of these except 1 and 7 can be changed at any time by an admin under **People & Training → Rules**.
+All of these except 1 and 7 can be changed at any time by an admin under **HR Dashboard → Rules**.
 
 ---
 
@@ -115,4 +115,4 @@ All of these except 1 and 7 can be changed at any time by an admin under **Peopl
 
 1. Our backend team builds the server side (the backend spec lists every endpoint and rule).
 2. You send us the staff list: name, phone, role, station, employment type, start date, supervisor, salary and allowances. Include current training status if you have it; otherwise everyone starts "not signed off" for controlled work. You may prefer **Warn** for the first month while managers record sign-offs.
-3. We train branch managers on People & Training and staff on My HR, starting with one station.
+3. We train branch managers on the HR Dashboard and staff on My HR, starting with one station.

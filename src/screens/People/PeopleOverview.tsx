@@ -29,7 +29,7 @@ export const PeopleOverview = () => {
                 <Stat label="On time (30 days)" value={pct(d.attendance30.punctualityRate)} hint={`${d.attendance30.lates} late arrivals`} tone={(d.attendance30.punctualityRate ?? 1) < 0.85 ? "amber" : undefined} />
                 <Stat label="Training signed off" value={pct(trainedPct)} hint={`${d.training.authorised} of ${d.training.required} required`} tone={(trainedPct ?? 1) < 0.95 ? "amber" : "green"} />
                 <Stat label="Assessment pass rate" value={pct(passRate)} hint={`${d.training.assessed} assessments`} />
-                <Stat label="Today" value={`${a.lateToday} late · ${a.absentToday} absent`} hint={<button className="text-[#ea690c] underline" onClick={() => go("today")}>Attendance register</button>} tone={a.absentToday ? "amber" : undefined} />
+                <Stat label="Today" value={`${a.lateToday} late · ${a.absentToday} absent`} hint={<button className="text-[#ea690c] underline" onClick={() => go("attendance")}>Attendance register</button>} tone={a.absentToday ? "amber" : undefined} />
             </div>
 
             <div className="grid gap-4 lg:grid-cols-3">

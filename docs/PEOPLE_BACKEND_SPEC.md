@@ -1,6 +1,6 @@
 # People, HR & training: backend requirements
 
-For the backend developer. These endpoints back the new **People & Training** screens (manager and admin) and **My HR** (every staff member), built from SOP Volume 9 (People, HR & Training). The frontend is finished and runs on sample data (`npm run dev:mock`). It switches to the real backend as soon as these endpoints exist.
+For the backend developer. These endpoints back the new **HR Dashboard** (`/hr/…`, manager and admin) and **My HR** (every staff member), built from SOP Volume 9 (People, HR & Training). The frontend is finished and runs on sample data (`npm run dev:mock`). It switches to the real backend as soon as these endpoints exist.
 
 Shapes below are exactly what the frontend sends and reads (`src/services/peopleService.ts`, `src/utils/peopleRules.ts`). The sample backend in `src/mocks/peopleMock.ts` shows every rule working and can be read as a reference implementation; `src/mocks/peopleMock.test.ts` lists the key rules as tests.
 
@@ -495,4 +495,4 @@ See the service type for the exact shape. It includes:
 - call centre 0200000004
 - rider 0200000005
 
-The tour: People & Training → Overview, then Training (Fiifi Quaye can't be assigned parcels until signed off), then Moves & exits (Elikem Tetteh's exit can't close while parcels and cash are outstanding).
+The tour: HR Dashboard (`/hr/dashboard`), then Training (Fiifi Quaye can't be assigned parcels until signed off), then Moves & exits (Elikem Tetteh's exit can't close while parcels and cash are outstanding).

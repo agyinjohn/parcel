@@ -1,9 +1,10 @@
 /**
  * People, HR & training (SOP Volume 9) for branch managers (own station) and admins / HQ (all stations).
  */
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
-import { ArrowLeftRight, CalendarDays, ClipboardCheck, FileText, Gauge, GraduationCap, Scale, Settings2, Star, Users, Wallet } from "lucide-react";
+import { createContext, useContext, useMemo, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { FileText } from "lucide-react";
+import { HR_SECTIONS } from "./hrSections";
 import { useStation } from "../../contexts/StationContext";
 import { useLocation as useLocations } from "../../contexts/LocationContext";
 import peopleService, { peopleScopeOf, type Employee, type PeopleScope } from "../../services/peopleService";
@@ -41,18 +42,6 @@ export const usePeople = () => {
     return c;
 };
 
-const TABS: { key: string; label: string; icon: ReactNode; adminOnly?: boolean }[] = [
-    { key: "overview", label: "Overview", icon: <Gauge className="h-4 w-4" /> },
-    { key: "today", label: "Attendance", icon: <ClipboardCheck className="h-4 w-4" /> },
-    { key: "staff", label: "Staff", icon: <Users className="h-4 w-4" /> },
-    { key: "training", label: "Training", icon: <GraduationCap className="h-4 w-4" /> },
-    { key: "leave", label: "Leave", icon: <CalendarDays className="h-4 w-4" /> },
-    { key: "performance", label: "Performance", icon: <Star className="h-4 w-4" /> },
-    { key: "cases", label: "Cases", icon: <Scale className="h-4 w-4" /> },
-    { key: "moves", label: "Moves & exits", icon: <ArrowLeftRight className="h-4 w-4" /> },
-    { key: "payroll", label: "Payroll input", icon: <Wallet className="h-4 w-4" />, adminOnly: true },
-    { key: "rules", label: "Rules", icon: <Settings2 className="h-4 w-4" /> },
-];
 
 export const PeopleHub = () => {
     const { userRole } = useStation();
@@ -60,8 +49,9 @@ export const PeopleHub = () => {
     const scope = peopleScopeOf(userRole);
     const isAdmin = scope === "admin";
     const [params, setParams] = useSearchParams();
-    const tabs = TABS.filter((t) => !t.adminOnly || isAdmin);
-    const tab = tabs.some((t) => t.key === params.get("tab")) ? params.get("tab")! : "overview";
+    const navigate = useNavigate();
+    const { section } = useParams();
+    const tab = HR_SECTIONS.some((t) => t.key === section && (!t.adminOnly || isAdmin)) ? section! : "dashboard";
     const officeId = isAdmin ? params.get("office") || undefined : undefined;
     const fileId = params.get("file");
     const [fileSection, setFileSection] = useState<string | undefined>();
@@ -71,10 +61,9 @@ export const PeopleHub = () => {
 
     const go = (t: string, extra: Record<string, string> = {}) => {
         const next = new URLSearchParams();
-        next.set("tab", t);
         if (officeId) next.set("office", officeId);
         Object.entries(extra).forEach(([k, v]) => next.set(k, v));
-        setParams(next);
+        navigate({ pathname: `/hr/${t}`, search: next.toString() ? `?${next}` : "" });
     };
     const openFile = (employeeId: string, section?: string) => {
         setFileSection(section);
@@ -101,31 +90,23 @@ export const PeopleHub = () => {
     return (
         <Ctx.Provider value={value}>
             <div className="mx-auto max-w-7xl space-y-4 px-4 py-5 sm:px-6 lg:px-8">
-                <div className="flex flex-wrap items-center gap-3">
-                    <div className="-mx-1 flex min-w-0 max-w-full basis-full gap-1 overflow-x-auto px-1 pb-1 lg:basis-0 lg:flex-1" role="tablist">
-                        {tabs.map((t) => (
-                            <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => go(t.key)}
-                                className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${tab === t.key ? "bg-[#ea690c] text-white" : "bg-white text-neutral-700 ring-1 ring-[#e5e7eb] hover:bg-orange-50"}`}>
-                                {t.icon}{t.label}
-                            </button>
-                        ))}
-                    </div>
-                    {isAdmin && (
+                {isAdmin && (
+                    <div className="flex justify-end">
                         <select aria-label="Station" value={officeId ?? ""} onChange={(e) => { const n = new URLSearchParams(params); if (e.target.value) n.set("office", e.target.value); else n.delete("office"); setParams(n); }}
-                            className="h-9 w-full rounded-lg border border-[#d1d1d1] bg-white px-2 text-sm lg:w-auto">
+                            className="h-9 w-full rounded-lg border border-[#d1d1d1] bg-white px-2 text-sm sm:w-64">
                             <option value="">All stations</option>
                             {value.stations.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                         </select>
-                    )}
-                </div>
+                    </div>
+                )}
                 {settings.error && settings.error.includes("aren't available") && (
                     <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
                         <FileText className="mt-0.5 h-4 w-4 shrink-0" />
                         The People & HR features need the new backend endpoints (see the people backend spec). Until they're live, these pages can't load or save anything.
                     </div>
                 )}
-                {tab === "overview" && <PeopleOverview />}
-                {tab === "today" && <PeopleToday />}
+                {tab === "dashboard" && <PeopleOverview />}
+                {tab === "attendance" && <PeopleToday />}
                 {tab === "staff" && <PeopleStaff />}
                 {tab === "training" && <PeopleTraining />}
                 {tab === "leave" && <PeopleLeave />}

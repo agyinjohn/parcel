@@ -7,6 +7,7 @@ import { Button } from "../components/ui/button";
 import { useStation } from "../contexts/StationContext";
 import { useTheme } from "../contexts/ThemeContext";
 import { API_V2 } from "../config/api";
+import { HR_SECTIONS } from "../screens/People/hrSections";
 
 interface NavbarProps {
     onMenuClick: () => void;
@@ -68,8 +69,6 @@ const routeTitles: Record<string, { title: string; description: string }> = {
     "/admin/financial-reports": { title: "Financial Reports", description: "Comprehensive financial analytics and insights" },
     "/admin/fleet": { title: "Fleet & Riders", description: "Vehicles, inspections, repairs, incidents and rider safety" },
     "/delivery/fleet": { title: "Fleet & Riders", description: "Vehicles, inspections, repairs, incidents and rider safety" },
-    "/admin/people": { title: "People & Training", description: "Staff files, training sign-off, attendance, leave, reviews, cases and exits" },
-    "/delivery/people": { title: "People & Training", description: "Your team: training sign-off, attendance, leave, probation, reviews and cases" },
     "/delivery/my-hr": { title: "My HR", description: "Your leave, training, attendance and reviews" },
     "/parcel/my-hr": { title: "My HR", description: "Your leave, training, attendance and reviews" },
     "/admin/sms": { title: "Send SMS", description: "Text a message to a list of phone numbers" },
@@ -111,7 +110,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onMenuClick }) => {
     const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
 
-    const routeInfo = routeTitles[location.pathname] || {
+    const hrSection = HR_SECTIONS.find((s) => location.pathname === `/hr/${s.key}`);
+    const routeInfo = routeTitles[location.pathname] || (hrSection && { title: hrSection.title, description: hrSection.description }) || {
         title: "Parcel Management",
         description: "Manage parcel operations",
     };

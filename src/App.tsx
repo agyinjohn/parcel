@@ -1,6 +1,7 @@
 import { FleetHub } from "./screens/Fleet/FleetHub";
 import { PeopleHub } from "./screens/People/PeopleHub";
 import { MyHR } from "./screens/People/MyHR";
+import { HrLayout } from "./layouts/HrLayout";
 import { RiderVehicle } from "./screens/RiderVehicle/RiderVehicle";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { isNativeApp } from "./native/platform";
@@ -169,7 +170,9 @@ export const App = (): JSX.Element => {
                               <Route path="/delivery/rider-map" element={<ProtectedRoute allowedRoles={["MANAGER"]}><DeliveryLayout><RiderMap /></DeliveryLayout></ProtectedRoute>} />
                               <Route path="/delivery/financial" element={<ProtectedRoute allowedRoles={["MANAGER"]}><DeliveryLayout><FinancialDashboard /></DeliveryLayout></ProtectedRoute>} />
                               <Route path="/delivery/fleet" element={<ProtectedRoute allowedRoles={["MANAGER"]}><DeliveryLayout><FleetHub /></DeliveryLayout></ProtectedRoute>} />
-                              <Route path="/delivery/people" element={<ProtectedRoute allowedRoles={["MANAGER"]}><DeliveryLayout><PeopleHub /></DeliveryLayout></ProtectedRoute>} />
+                              <Route path="/hr" element={<Navigate to="/hr/dashboard" replace />} />
+                              <Route path="/hr/:section" element={<ProtectedRoute allowedRoles={["MANAGER", ...ADMIN_ROLES]}><HrLayout><PeopleHub /></HrLayout></ProtectedRoute>} />
+                              <Route path="/delivery/people" element={<Navigate to="/hr/dashboard" replace />} />
                               <Route path="/delivery/my-hr" element={<ProtectedRoute allowedRoles={DELIVERY_ROLES}><DeliveryLayout><MyHR /></DeliveryLayout></ProtectedRoute>} />
                               <Route path="/parcel/my-hr" element={<ProtectedRoute allowedRoles={PARCEL_ROLES}><ParcelLayout><MyHR /></ParcelLayout></ProtectedRoute>} />
                               <Route path="/delivery/fuel-requests" element={<ProtectedRoute allowedRoles={["MANAGER"]}><DeliveryLayout><AdminFuelRequests /></DeliveryLayout></ProtectedRoute>} />
@@ -210,7 +213,7 @@ export const App = (): JSX.Element => {
                               <Route path="/admin/system-logs" element={<ProtectedRoute allowedRoles={ADMIN_ROLES}><AdminLayout><SystemLogs /></AdminLayout></ProtectedRoute>} />
                               <Route path="/admin/rider-map" element={<ProtectedRoute allowedRoles={ADMIN_ROLES}><AdminLayout><RiderMap /></AdminLayout></ProtectedRoute>} />
                               <Route path="/admin/fleet" element={<ProtectedRoute allowedRoles={ADMIN_ROLES}><AdminLayout><FleetHub /></AdminLayout></ProtectedRoute>} />
-                              <Route path="/admin/people" element={<ProtectedRoute allowedRoles={ADMIN_ROLES}><AdminLayout><PeopleHub /></AdminLayout></ProtectedRoute>} />
+                              <Route path="/admin/people" element={<Navigate to="/hr/dashboard" replace />} />
                               <Route path="/admin/fuel-requests" element={<ProtectedRoute allowedRoles={ADMIN_ROLES}><AdminLayout><AdminFuelRequests /></AdminLayout></ProtectedRoute>} />
                               <Route path="/admin/settings" element={<ProtectedRoute allowedRoles={ADMIN_ROLES}><AdminLayout><TenantSettings /></AdminLayout></ProtectedRoute>} />
                               <Route path="/admin/billing" element={<ProtectedRoute allowedRoles={ADMIN_ROLES}><AdminLayout><Billing /></AdminLayout></ProtectedRoute>} />

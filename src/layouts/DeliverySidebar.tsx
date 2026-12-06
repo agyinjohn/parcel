@@ -18,7 +18,7 @@ const navItems = [
     { label: "Active Deliveries", path: "/delivery/active", icon: TruckIcon, roles: ["MANAGER"] },
     { label: "Rider Map", path: "/delivery/rider-map", icon: MapIcon, roles: ["MANAGER"] },
     { label: "Fleet & Riders", path: "/delivery/fleet", icon: Bike, roles: ["MANAGER"] },
-    { label: "People & Training", path: "/delivery/people", icon: Users, roles: ["MANAGER"] },
+    { label: "HR Dashboard", path: "/hr/dashboard", icon: Users, roles: ["MANAGER"] },
     { label: "Pre-Delivery", path: "/delivery/call-center", icon: PhoneIcon, roles: ["MANAGER", "CALLER"] },
     { label: "Home Delivery", path: "/delivery/call-center/home-delivery", icon: HomeIcon, roles: ["CALLER"] },
     { label: "Post-Delivery", path: "/delivery/call-center/follow-up", icon: CheckCircleIcon, roles: ["CALLER"] },
