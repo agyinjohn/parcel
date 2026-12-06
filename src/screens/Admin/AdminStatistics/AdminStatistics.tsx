@@ -18,6 +18,7 @@ import { BarChart } from '@mui/x-charts/BarChart';
 import { LineChart } from '@mui/x-charts/LineChart';
 import adminService, { DashboardStats } from '../../../services/adminService';
 import { useLocation } from '../../../contexts/LocationContext';
+import { HrChartsSection } from '../../People/HrChartsSection';
 
 type Range = '7d' | '30d' | '90d';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -535,6 +536,8 @@ const AdminStatistics: React.FC = () => {
             </Card>
           </div>
         )}
+
+        <HrChartsSection officeId={officeId || undefined} />
       </div>
     </div>
   );
