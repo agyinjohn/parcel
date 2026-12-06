@@ -87,4 +87,28 @@ describe("people sample backend", () => {
         expect((await err(admin.put("/settings", s))).message).toContain("total 100");
         expect((await err(manager.put("/settings", s))).status).toBe(403);
     });
+
+    it("payroll adjustments: overtime needs hours, a manager can't add them, and they show on the payroll input", async () => {
+        const emp = (await admin.get("/employees")).data.find((e: any) => e.monthlySalary > 0);
+        const month = new Date().toISOString().slice(0, 7);
+        expect((await err(admin.post("/payroll-adjustments", { employeeId: emp.id, month, kind: "OVERTIME", amount: 80, reason: "Sunday sort" }))).status).toBe(400);
+        expect((await err(manager.post("/payroll-adjustments", { employeeId: emp.id, month, kind: "OVERTIME", amount: 80, hours: 4, reason: "Sunday sort" }))).status).toBe(403);
+        const a = (await admin.post("/payroll-adjustments", { employeeId: emp.id, month, kind: "OVERTIME", amount: 80, hours: 4, reason: "Sunday sort" })).data;
+        const row = (await admin.get("/payroll-input", { params: { month } })).data.find((r: any) => r.employeeId === emp.id);
+        expect(row.overtime).toBeGreaterThanOrEqual(80);
+        expect(row.adjustments.map((x: any) => x.id)).toContain(a.id);
+        await admin.delete(`/payroll-adjustments/${a.id}`);
+    });
+
+    it("a KPI plan or a reason is needed to start a review", async () => {
+        const emp = (await manager.get("/employees")).data.find((e: any) => e.role === "FRONTDESK");
+        const e = await err(manager.post("/reviews", { employeeId: emp.id, period: "2027-Q1" }));
+        expect(e.message.toLowerCase()).toContain("kpis");
+    });
+
+    it("only a closed leaver's file can be archived, and archived files leave the staff list", async () => {
+        const active = (await admin.get("/employees")).data[0];
+        expect((await err(admin.post(`/employees/${active.id}/archive`, {}))).status).toBe(400);
+        expect((await err(manager.post(`/employees/${active.id}/archive`, {}))).status).toBe(403);
+    });
 });

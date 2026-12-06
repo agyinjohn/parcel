@@ -27,13 +27,13 @@ export const PeopleToday = () => {
             <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
                 <Stat label="Present" value={count("PRESENT")} tone="green" />
                 <Stat label="Late" value={count("LATE")} tone={count("LATE") ? "amber" : undefined} hint={`More than ${settings.lateGraceMinutes} min after shift start`} />
-                <Stat label="Absent" value={count("ABSENT")} tone={count("ABSENT") ? "red" : undefined} />
+                <Stat label="Absent" value={count("ABSENT")} tone={count("ABSENT") ? "red" : undefined} hint={rows.some((r) => r.reported) ? `${rows.filter((r) => r.reported).length} told you in advance` : undefined} />
                 <Stat label="On leave" value={count("ON_LEAVE")} />
                 <Stat label="Not in yet / day off" value={count("OFF")} />
             </div>
             <Card title={`Attendance register · ${fmtIso(date)}`} actions={<Input type="date" value={date} max={isoDay()} onChange={(e) => e.target.value && setDate(e.target.value)} className="!mt-0 h-8 !w-auto py-0 text-xs" aria-label="Day" />}>
                 <p className="border-b px-4 py-2 text-xs text-[#6b7280]">
-                    Riders are clocked in when they first go Online in the rider app; other staff clock in from the menu (My HR). Correct a record only with a reason; the change and who made it are kept. Signing in for someone else is falsification (HR-012).
+                    Riders are clocked in when they first go Online in the rider app; other staff clock in from the menu (My HR). Correct a record only with a reason; the change and who made it are kept. Staff can tell you in advance from My HR that they'll be late or absent; that note shows here, and you decide whether to excuse the day. Signing in for someone else is falsification (HR-012).
                 </p>
                 {list.loading && !list.data ? <Loading /> : list.error ? <ErrorNote message={list.error} onRetry={list.reload} /> : rows.length === 0 ? <Empty>Nobody expected on this day.</Empty> : (
                     <Table head={["Name", "Role", "Shift", "In", "Out", "Status", "How", ""]}>
@@ -47,7 +47,7 @@ export const PeopleToday = () => {
                                     <td className="px-3 py-2">{time(r.clockInAt)}{late != null && late > settings.lateGraceMinutes && <span className="ml-1 text-xs text-amber-700">+{late} min</span>}</td>
                                     <td className="px-3 py-2">{time(r.clockOutAt)}</td>
                                     <td className="px-3 py-2"><Pill tone={tone(r.status)}>{r.status === "OFF" && isToday ? "Not in yet" : ATTENDANCE_LABEL[r.status]}</Pill></td>
-                                    <td className="px-3 py-2 text-xs text-[#6b7280]">{r.source ? SOURCE[r.source] : "—"}{r.reason && <div title={r.reason}>“{r.reason}” · {r.correctedByName}</div>}</td>
+                                    <td className="px-3 py-2 text-xs text-[#6b7280]">{r.source ? SOURCE[r.source] : "—"}{r.reported && <div className="mt-0.5 rounded bg-sky-50 px-1.5 py-0.5 text-sky-900">Told you {r.reported.kind === "LATE" ? `late, in by ${r.reported.expectedAt}` : "absent"}: “{r.reported.reason}”</div>}{r.reason && <div title={r.reason}>“{r.reason}” · {r.correctedByName}</div>}</td>
                                     <td className="px-3 py-2 text-right">{r.status !== "ON_LEAVE" && <Btn small kind="ghost" onClick={() => setEdit(r)}>{r.clockInAt ? "Correct" : "Mark"}</Btn>}</td>
                                 </tr>
                             );

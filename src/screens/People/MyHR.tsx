@@ -7,7 +7,7 @@ import { CalendarDays, Clock, GraduationCap, LogIn, LogOut, MessageSquareWarning
 import { useToast } from "../../components/ui/toast";
 import peopleService, { type Me } from "../../services/peopleService";
 import {
-    ATTENDANCE_LABEL, CASE_KIND_LABEL, CASE_STATUS_LABEL, GRIEVANCE_LABEL, HQ_GRIEVANCES, LEAVE_TYPE_LABEL, competenciesFor, probationSchedule, trainingState,
+    ATTENDANCE_LABEL, CASE_KIND_LABEL, CASE_STATUS_LABEL, GRIEVANCE_LABEL, HQ_GRIEVANCES, LEAVE_TYPE_LABEL, competenciesFor, probationSchedule, scorecardFor, trainingState,
     workingDays, type GrievanceCategory, type LeaveType,
 } from "../../utils/peopleRules";
 import { Btn, Check, ErrorNote, Field, Input, Loading, Modal, Pill, Select, TextArea, day, time, useLoad, useSubmit } from "../Fleet/fleetUi";
@@ -32,6 +32,8 @@ export const MyHR = () => {
     const [concern, setConcern] = useState(false);
     const [respond, setRespond] = useState<string | null>(null);
     const [comment, setComment] = useState<string | null>(null);
+    const [report, setReport] = useState(false);
+    const [ack, setAck] = useState<string | null>(null);
     if (me.loading && !me.data) return <Loading />;
     if (me.error || !me.data) return <div className="p-4"><ErrorNote message={me.error ?? "Couldn't load"} onRetry={me.reload} /></div>;
     const d: Me = me.data;
@@ -59,6 +61,21 @@ export const MyHR = () => {
                 </div>
             ))}
 
+            {d.probation && (d.probation.phase1Targets || d.probation.phase2Targets) && (
+                <Section icon={<Star className="h-5 w-5" />} title="My probation targets">
+                    <div className="space-y-2 px-4 py-3 text-sm">
+                        {d.probation.phase1Targets && <div><div className="text-xs font-semibold text-[#6b7280]">Weeks 1–4</div><p className="whitespace-pre-line">{d.probation.phase1Targets}</p></div>}
+                        {d.probation.phase2Targets && <div><div className="text-xs font-semibold text-[#6b7280]">Months 2–3</div><p className="whitespace-pre-line">{d.probation.phase2Targets}</p></div>}
+                        {prob && <p className="text-xs text-[#6b7280]">Check-ins: {prob.map((c) => `${c.label.replace("End of ", "")} ${c.done ? "✓" : day(c.dueOn)}`).join(" · ")}</p>}
+                    </div>
+                </Section>
+            )}
+            {e.objectives && (
+                <Section icon={<Star className="h-5 w-5" />} title="My assignment objectives">
+                    <p className="whitespace-pre-line px-4 py-3 text-sm">{e.objectives}{e.endDate && <span className="block text-xs text-[#6b7280]">Assignment ends {day(e.endDate)}</span>}</p>
+                </Section>
+            )}
+
             <Section icon={<Clock className="h-5 w-5" />} title="Today">
                 <div className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
                     <div className="flex-1">
@@ -68,6 +85,13 @@ export const MyHR = () => {
                     {!isRider && !today?.clockInAt && <Btn onClick={() => clock("in")} disabled={busy}><LogIn className="mr-1 inline h-4 w-4" />Clock in</Btn>}
                     {today?.clockInAt && !today.clockOutAt && <Btn kind="outline" onClick={() => clock("out")} disabled={busy}><LogOut className="mr-1 inline h-4 w-4" />Clock out</Btn>}
                 </div>
+                {(d.reports ?? []).map((r) => (
+                    <div key={r.date} className="flex items-center gap-2 border-t border-[#f1f2f4] bg-sky-50 px-4 py-2 text-xs text-sky-900">
+                        <span className="flex-1">You told your manager you'll be <b>{r.kind === "LATE" ? `late on ${fmtIso(r.date)}, in by ${r.expectedAt}` : `absent on ${fmtIso(r.date)}`}</b>: {r.reason}</span>
+                        <button className="underline" onClick={async () => { const x = await run(() => peopleService.withdrawReport(r.date), showToast, "Withdrawn"); if (x) me.reload(); }}>Withdraw</button>
+                    </div>
+                ))}
+                {!today?.clockInAt && <div className="border-t border-[#f1f2f4] px-4 py-2 text-xs text-[#6b7280]">Running late or can't come? <button className="font-medium text-[#ea690c] underline" onClick={() => setReport(true)}>Tell your manager now</button>, before your shift.</div>}
                 <div className="flex gap-1 overflow-x-auto border-t border-[#f1f2f4] px-4 py-3">
                     {d.attendance.slice(0, 14).reverse().map((a) => (
                         <div key={a.date} title={`${fmtIso(a.date)}: ${ATTENDANCE_LABEL[a.status]}`} className="flex w-7 shrink-0 flex-col items-center gap-1 text-[10px] text-[#6b7280]">
@@ -112,6 +136,15 @@ export const MyHR = () => {
                 </ul>
             </Section>
 
+            {!!d.kpiPlans?.length && (
+                <Section icon={<Star className="h-5 w-5" />} title={`My KPIs · ${d.kpiPlans[0].period}`}>
+                    <ul className="divide-y divide-[#f1f2f4] text-sm">{d.kpiPlans[0].targets.map((t) => <li key={t.key} className="px-4 py-2"><span className="text-xs text-[#6b7280]">{scorecardFor(e.role)?.dimensions.find((x) => x.key === t.key)?.label ?? t.key}</span><div>{t.target}</div></li>)}</ul>
+                    <div className="border-t border-[#f1f2f4] px-4 py-2 text-xs text-[#6b7280]">
+                        {d.kpiPlans[0].acknowledgedAt ? `You acknowledged these on ${day(d.kpiPlans[0].acknowledgedAt)}. Your review measures against them.` : <>Agreed with {d.kpiPlans[0].agreedByName}. <button className="font-medium text-[#ea690c] underline" onClick={() => setAck(d.kpiPlans![0].id)}>I've read these</button> (add a comment if you disagree).</>}
+                    </div>
+                </Section>
+            )}
+
             {d.reviews.length > 0 && (
                 <Section icon={<Star className="h-5 w-5" />} title="My reviews">
                     <ul className="divide-y divide-[#f1f2f4] text-sm">
@@ -144,6 +177,8 @@ export const MyHR = () => {
                 )}
             </Section>
 
+            {ack && <TextPrompt title="Your KPIs" hint="Optional: anything you disagree with or need support for. Your manager and HQ see it." optional onClose={() => setAck(null)} onSubmit={async (t) => { const r = await run(() => peopleService.acknowledgeKpis(ack, t), showToast, "Thanks: acknowledged"); if (r) { setAck(null); me.reload(); } }} busy={busy} />}
+            {report && <ReportAttendance shiftStart={e.shiftStart ?? "07:30"} onClose={() => setReport(false)} onSaved={() => { setReport(false); me.reload(); }} />}
             {leave && <RequestLeave d={d} onClose={() => setLeave(false)} onSaved={() => { setLeave(false); me.reload(); }} />}
             {concern && <RaiseConcern onClose={() => setConcern(false)} onSaved={() => { setConcern(false); me.reload(); }} />}
             {respond && <TextPrompt title="Your side" hint="Say what happened in your own words. This is recorded on the case before anything is decided." onClose={() => setRespond(null)} onSubmit={async (t) => { const r = await run(() => peopleService.respondToCase(respond, t), showToast, "Response sent"); if (r) { setRespond(null); me.reload(); } }} busy={busy} />}
@@ -152,11 +187,42 @@ export const MyHR = () => {
     );
 };
 
-const TextPrompt = ({ title, hint, onClose, onSubmit, busy }: { title: string; hint: string; onClose: () => void; onSubmit: (t: string) => void; busy: boolean }) => {
+const TextPrompt = ({ title, hint, onClose, onSubmit, busy, optional }: { title: string; hint: string; onClose: () => void; onSubmit: (t: string) => void; busy: boolean; optional?: boolean }) => {
     const [t, setT] = useState("");
     return (
-        <Modal title={title} subtitle={hint} onClose={onClose} footer={<><Btn kind="outline" onClick={onClose}>Cancel</Btn><Btn onClick={() => onSubmit(t)} disabled={busy || !t.trim()}>Send</Btn></>}>
+        <Modal title={title} subtitle={hint} onClose={onClose} footer={<><Btn kind="outline" onClick={onClose}>Cancel</Btn><Btn onClick={() => onSubmit(t)} disabled={busy || (!optional && !t.trim())}>{optional ? "Acknowledge" : "Send"}</Btn></>}>
             <TextArea rows={6} value={t} onChange={(e) => setT(e.target.value)} />
+        </Modal>
+    );
+};
+
+const ReportAttendance = ({ shiftStart, onClose, onSaved }: { shiftStart: string; onClose: () => void; onSaved: () => void }) => {
+    const { showToast } = useToast();
+    const { busy, run } = useSubmit();
+    const [kind, setKind] = useState<"LATE" | "ABSENT">("LATE");
+    const [date, setDate] = useState(isoDay());
+    const [expectedAt, setExpected] = useState(shiftStart);
+    const [reason, setReason] = useState("");
+    const save = async () => {
+        const ok = await run(() => peopleService.reportAttendance({ date, kind, reason, expectedAt: kind === "LATE" ? expectedAt : null }), showToast, "Your manager has been told");
+        if (ok) onSaved();
+    };
+    return (
+        <Modal title="Tell your manager" subtitle="Do this as early as you can. It's kept with your attendance; your manager decides whether the day is excused." onClose={onClose}
+            footer={<><Btn kind="outline" onClick={onClose}>Cancel</Btn><Btn onClick={save} disabled={busy || !reason.trim()}>Send</Btn></>}>
+            <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                    {(["LATE", "ABSENT"] as const).map((k) => (
+                        <button key={k} type="button" onClick={() => setKind(k)} className={`rounded-xl border px-3 py-3 text-sm font-medium ${kind === k ? "border-[#ea690c] bg-orange-50 text-[#ea690c]" : "border-[#e5e7eb] text-neutral-700"}`}>{k === "LATE" ? "I'll be late" : "I can't come"}</button>
+                    ))}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                    <Field label="Day"><Input type="date" value={date} min={isoDay()} onChange={(e) => setDate(e.target.value)} /></Field>
+                    {kind === "LATE" && <Field label="I expect to arrive"><Input type="time" value={expectedAt} onChange={(e) => setExpected(e.target.value)} /></Field>}
+                </div>
+                <Field label="Reason"><TextArea value={reason} onChange={(e) => setReason(e.target.value)} placeholder={kind === "LATE" ? "E.g. bike puncture on the way" : "E.g. fever since last night"} /></Field>
+                {kind === "ABSENT" && <p className="text-xs text-[#6b7280]">Off for more than a day, or sick? Request leave as well, so it's recorded properly.</p>}
+            </div>
         </Modal>
     );
 };

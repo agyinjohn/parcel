@@ -10,7 +10,7 @@ import authService from "./authService";
 import { API_ENDPOINTS } from "../config/api";
 import type { Result } from "./fleetService";
 import type {
-    Accountability, AttendanceRow, AttendanceStatus, CaseKind, CaseNote, CaseStatus, ClearanceKey, DisciplinaryOutcome, EmployeeStatus, EmploymentType,
+    Accountability, AttendanceReport, EndAssessment, KpiPlan, PayAdjustment, PayAdjustmentKind, TrainingNeed, PipOutcome, RetaliationWatch, AttendanceRow, AttendanceStatus, CaseKind, CaseNote, CaseStatus, ClearanceKey, DisciplinaryOutcome, EmployeeStatus, EmploymentType,
     FileDoc, FileDocType, GrievanceCategory, HrCase, LeaveRequest, LeaveType, MovementKind, MovementStatus, PeopleSettings, PipCheckpoint, Probation,
     ProbationCheckIn, ProbationDecision, Readiness, Review, ReviewScore, SeparationType, StaffRole, TrainingRecord,
 } from "../utils/peopleRules";
@@ -45,6 +45,9 @@ export interface Employee {
     onboarding: Record<string, { at: number; byName?: string }>;
     /** Is the ParcelFlow account active? */
     accessActive: boolean;
+    /** Temporary, intern and national service (HR-023): learning and performance objectives, and the end-of-assignment assessment. */
+    objectives?: string | null;
+    endAssessment?: EndAssessment | null;
     // Worked out by the server for lists:
     fileHave?: number;
     fileRequired?: number;
@@ -54,7 +57,7 @@ export interface Employee {
     openCases?: number;
     createdAt?: number;
 }
-export type EmployeeInput = Pick<Employee, "name" | "phoneNumber" | "email" | "role" | "jobTitle" | "officeId" | "employmentType" | "startDate" | "endDate" | "supervisorId" | "shiftStart" | "emergencyContact" | "monthlySalary" | "allowances"> & {
+export type EmployeeInput = Pick<Employee, "name" | "phoneNumber" | "email" | "role" | "jobTitle" | "officeId" | "employmentType" | "startDate" | "endDate" | "supervisorId" | "shiftStart" | "emergencyContact" | "monthlySalary" | "allowances" | "objectives"> & {
     /** Link to an existing ParcelFlow user instead of creating one. */
     userId?: string | null;
     /** Create the login now (role, station); otherwise it's created when onboarding reaches "access". */
@@ -90,6 +93,8 @@ export interface Movement {
     waived: Partial<Record<ClearanceKey, string>>;
     completedAt?: number | null;
     reviewOn?: number | null;
+    /** HR-021 step 7: the receiving manager's orientation at the new station or role. */
+    orientation?: { at: number; byName?: string; note: string } | null;
 }
 
 export interface Exit {
@@ -140,6 +145,9 @@ export interface CriticalRole {
     readiness: Readiness;
     criticalTasks: string;
     lastReviewedAt?: number | null;
+    /** HR-026 step 5: the backup last tested by actually covering (acting) or a supervised run. */
+    lastTestedAt?: number | null;
+    lastTest?: { result: "READY" | "NEEDS_WORK"; note: string; byName?: string; movementId?: string | null } | null;
 }
 
 export interface PeopleOverview {
@@ -173,6 +181,12 @@ export interface PeopleOverview {
         lateToday: number;
         absentToday: number;
         backupsMissing: number;
+        /** Repeated unexplained absences or lateness in 30 days (HR-012 step 4). */
+        attendanceConcerns?: { employeeId: string; name: string; unexplained: number; lates: number }[];
+        /** Staff who told the manager in advance they'll be late or absent today. */
+        reportedToday?: number;
+        /** HQ only: actions against people who raised a concern, waiting for a fairness check. */
+        watchOpen?: number;
     };
 }
 
@@ -185,6 +199,7 @@ export interface EmployeeDetail {
     leave: LeaveRequest[];
     leaveBalance: { entitlement: number; carriedOver: number; used: number; pending: number; left: number };
     reviews: Review[];
+    kpiPlans?: KpiPlan[];
     /** Grievances about the manager are left out for that manager. */
     cases: HrCase[];
     movements: Movement[];
@@ -204,6 +219,9 @@ export interface Me {
     concerns: HrCase[];
     probation: Probation | null;
     colleagues: { id: string; name: string }[];
+    /** Advance notices for today and coming days. */
+    reports?: (AttendanceReport & { date: string })[];
+    kpiPlans?: KpiPlan[];
 }
 
 export interface PayrollInputRow {
@@ -220,6 +238,11 @@ export interface PayrollInputRow {
     absences: number;
     changes: string[];
     flags: string[];
+    /** HR-014 step 2: approved overtime, variable pay and deductions for the month. */
+    adjustments?: PayAdjustment[];
+    overtime?: number;
+    variablePay?: number;
+    deductions?: number;
 }
 
 export type PeopleScope = "admin" | "manager";
@@ -322,6 +345,8 @@ class PeopleService {
         this.call<TrainingRecord>("post", `/employees/${employeeId}/training/${competency}/steps`, s);
     signOff = (employeeId: string, competency: string) => this.call<TrainingRecord>("post", `/employees/${employeeId}/training/${competency}/authorise`, {});
     revokeTraining = (employeeId: string, competency: string, reason: string) => this.call<TrainingRecord>("post", `/employees/${employeeId}/training/${competency}/revoke`, { reason });
+    /** HR-020: gaps and field signals per skill and station, with how well past training worked. */
+    trainingNeeds = (p: { officeId?: string } = {}) => this.call<TrainingNeed[]>("get", "/training/needs", undefined, p);
     listSessions = (p: { officeId?: string; from?: number; to?: number } = {}) => this.call<TrainingSession[]>("get", "/training/sessions", undefined, p);
     createSession = (s: Omit<TrainingSession, "id" | "officeName" | "attendees"> & { employeeIds: string[] }) => this.call<TrainingSession>("post", "/training/sessions", s);
     /** Marks attendance; attended people get "explained" (and "demonstrated" if ticked) on their record. Not a sign-off. */
@@ -329,6 +354,8 @@ class PeopleService {
 
     // Probation (HR-011)
     listProbations = (p: { officeId?: string } = {}) => this.call<(Probation & { employeeName: string; officeName?: string; role: StaffRole })[]>("get", "/probations", undefined, p);
+    setProbationTargets = (employeeId: string, t: { phase1Targets: string; phase2Targets: string }) => this.call<Probation>("put", `/employees/${employeeId}/probation/targets`, t);
+    endAssessment = (employeeId: string, a: Omit<EndAssessment, "at" | "byName">) => this.call<Employee>("post", `/employees/${employeeId}/end-assessment`, a);
     checkIn = (employeeId: string, c: Omit<ProbationCheckIn, "byName">) => this.call<Probation>("post", `/employees/${employeeId}/probation/check-ins`, c);
     decideProbation = (employeeId: string, d: { decision: ProbationDecision; note: string; extendedTo?: number | null }) => this.call<Probation>("post", `/employees/${employeeId}/probation/decision`, d);
 
@@ -348,11 +375,18 @@ class PeopleService {
     // Performance (HR-015, 016, 019)
     listReviews = (p: { period?: string; officeId?: string; role?: string } = {}) => this.call<Review[]>("get", "/reviews", undefined, p);
     /** Starts a review with scores suggested from system data where reliable. */
-    startReview = (r: { employeeId: string; period: string }) => this.call<Review>("post", "/reviews", r);
+    startReview = (r: { employeeId: string; period: string; noPlanReason?: string | null }) => this.call<Review>("post", "/reviews", r);
     saveReview = (id: string, r: { scores: ReviewScore[]; strengths?: string; gaps?: string; actions?: string; integrityFlag?: string | null; status: Review["status"] }) =>
         this.call<Review>("put", `/reviews/${id}`, r);
     recognise = (r: { employeeId: string; reviewId?: string; title: string; reason: string; amount?: number | null }) => this.call<{ id: string }>("post", "/recognitions", r);
-    listRecognitions = (p: { officeId?: string } = {}) => this.call<{ id: string; employeeId: string; employeeName: string; title: string; reason: string; amount?: number | null; at: number; byName?: string }[]>("get", "/recognitions", undefined, p);
+    // KPI plans agreed at the start of the period (HR-015 step 1)
+    listKpiPlans = (p: { officeId?: string; period?: string; employeeId?: string } = {}) => this.call<KpiPlan[]>("get", "/kpi-plans", undefined, p);
+    saveKpiPlan = (k: { employeeId: string; period: string; targets: { key: string; target: string }[]; note?: string | null }) => this.call<KpiPlan>("post", "/kpi-plans", k);
+    acknowledgeKpis = (id: string, note: string) => this.call<KpiPlan>("post", `/kpi-plans/${id}/acknowledge`, { note }, undefined, true);
+    // Retaliation watch (HR-024 step 7), HQ only
+    listWatch = (p: { officeId?: string; status?: string } = {}) => this.call<RetaliationWatch[]>("get", "/retaliation-watch", undefined, p);
+    reviewWatch = (id: string, r: { status: "CLEARED" | "CONCERN"; note: string }) => this.call<RetaliationWatch>("post", `/retaliation-watch/${id}`, r);
+    listRecognitions = (p: { officeId?: string } = {}) => this.call<{ id: string; employeeId: string; employeeName: string; title: string; reason: string; amount?: number | null; at: number; byName?: string; laterIssues?: string[] }[]>("get", "/recognitions", undefined, p);
 
     // Cases (HR-017, 018, 024)
     listCases = (p: { kind?: CaseKind; status?: string; officeId?: string; employeeId?: string } = {}) => this.call<HrCase[]>("get", "/cases", undefined, p);
@@ -361,7 +395,7 @@ class PeopleService {
     addCaseNote = (id: string, n: { kind: CaseNote["kind"]; text: string; url?: string }) => this.call<HrCase>("post", `/cases/${id}/notes`, n);
     recordResponse = (id: string, response: string) => this.call<HrCase>("post", `/cases/${id}/response`, { response });
     updateCheckpoint = (id: string, index: number, c: { result: PipCheckpoint["result"]; note: string }) => this.call<HrCase>("post", `/cases/${id}/checkpoints/${index}`, c);
-    decideCase = (id: string, d: { decision: string; outcome?: DisciplinaryOutcome; responseWaived?: string; appealDays?: number }) => this.call<HrCase>("post", `/cases/${id}/decision`, d);
+    decideCase = (id: string, d: { decision: string; outcome?: DisciplinaryOutcome; responseWaived?: string; appealDays?: number; pipOutcome?: PipOutcome; newCheckpoint?: { dueOn: number; target: string } | null }) => this.call<HrCase>("post", `/cases/${id}/decision`, d);
     setCaseStatus = (id: string, status: CaseStatus, note: string) => this.call<HrCase>("post", `/cases/${id}/status`, { status, note });
 
     // Moves (HR-021, 022, 023)
@@ -388,6 +422,11 @@ class PeopleService {
 
     // Payroll input (HR-014): the HR side; pay is calculated in the payroll system.
     payrollInput = (p: { month: string; officeId?: string }) => this.call<PayrollInputRow[]>("get", "/payroll-input", undefined, p);
+    addPayAdjustment = (a: { employeeId: string; month: string; kind: PayAdjustmentKind; amount: number; hours?: number | null; reason: string; evidenceUrl?: string | null }) => this.call<PayAdjustment>("post", "/payroll-adjustments", a);
+    removePayAdjustment = (id: string) => this.call<{ ok: true }>("delete", `/payroll-adjustments/${id}`);
+    archiveEmployee = (id: string) => this.call<Employee>("post", `/employees/${id}/archive`, {});
+    recordOrientation = (id: string, note: string) => this.call<Movement>("post", `/movements/${id}/orientation`, { note });
+    testBackup = (id: string, t: { result: "READY" | "NEEDS_WORK"; note: string; at: number; movementId?: string | null }) => this.call<CriticalRole>("post", `/critical-roles/${id}/test`, t);
 
     // Self-service (every staff member)
     me = () => this.call<Me>("get", "", undefined, undefined, true);
@@ -397,6 +436,9 @@ class PeopleService {
     respondToCase = (id: string, response: string) => this.call<HrCase>("post", `/cases/${id}/response`, { response }, undefined, true);
     commentOnReview = (id: string, comment: string) => this.call<Review>("post", `/reviews/${id}/comment`, { comment }, undefined, true);
     /** Staff without the rider Online switch clock in and out here. */
+    /** Tell the manager in advance: late (with expected time) or absent. Doesn't excuse the day. */
+    reportAttendance = (r: { date: string; kind: "LATE" | "ABSENT"; reason: string; expectedAt?: string | null }) => this.call<AttendanceReport & { date: string }>("post", "/attendance/report", r, undefined, true);
+    withdrawReport = (date: string) => this.call<{ ok: true }>("delete", `/attendance/report/${date}`, undefined, undefined, true);
     clock = (direction: "in" | "out") => this.call<AttendanceRow>("post", `/clock-${direction}`, {}, undefined, true);
 }
 

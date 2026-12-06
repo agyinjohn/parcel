@@ -6,8 +6,8 @@ import { Lock } from "lucide-react";
 import { useToast } from "../../components/ui/toast";
 import peopleService from "../../services/peopleService";
 import {
-    ADMIN_ONLY_OUTCOMES, CASE_KIND_LABEL, CASE_STATUS_LABEL, GRIEVANCE_LABEL, HQ_GRIEVANCES, OUTCOME_LABEL, disciplinaryDecisionProblems, pipProblems,
-    type CaseKind, type DisciplinaryOutcome, type GrievanceCategory, type HrCase, type PipCheckpoint,
+    ADMIN_ONLY_OUTCOMES, CASE_KIND_LABEL, CASE_STATUS_LABEL, GRIEVANCE_LABEL, HQ_GRIEVANCES, OUTCOME_LABEL, PIP_OUTCOME_LABEL, WATCHED_ACTION_LABEL, disciplinaryDecisionProblems, pipCloseProblems, pipProblems,
+    type CaseKind, type DisciplinaryOutcome, type GrievanceCategory, type HrCase, type PipCheckpoint, type PipOutcome, type RetaliationWatch,
 } from "../../utils/peopleRules";
 import { Btn, Card, Check, Empty, ErrorNote, Field, Input, Loading, Modal, Pill, Select, Table, TextArea, day, dayTime, fromDateInput, toDateInput, useLoad, useSubmit, type Tone } from "../Fleet/fleetUi";
 import { usePeople } from "./PeopleHub";
@@ -50,9 +50,45 @@ export const PeopleCases = () => {
                     </Table>
                 )}
             </Card>
+            {isAdmin && <FairnessChecks />}
             {open && <CaseModal initial={open} onClose={() => { setOpen(null); list.reload(); }} />}
             {newCase && <OpenCase onClose={() => setNewCase(false)} onSaved={() => { setNewCase(false); list.reload(); }} />}
         </div>
+    );
+};
+
+/** HR-024 step 7: actions taken against someone who raised a concern in the last 12 months, checked by HQ. */
+const FairnessChecks = () => {
+    const { officeId, openFile } = usePeople();
+    const { showToast } = useToast();
+    const { busy, run } = useSubmit();
+    const [all, setAll] = useState(false);
+    const list = useLoad(() => peopleService.listWatch({ officeId, status: all ? undefined : "OPEN" }), [officeId, all]);
+    const [review, setReview] = useState<{ w: RetaliationWatch; status: "CLEARED" | "CONCERN"; note: string } | null>(null);
+    const rows = list.data ?? [];
+    return (
+        <Card title={`Fairness checks (${rows.filter((w) => w.status === "OPEN").length} to review)`} actions={<Check checked={all} onChange={setAll}>Show reviewed</Check>}>
+            <p className="border-b px-4 py-2 text-xs text-[#6b7280]">When someone has raised a concern in the last 12 months, any discipline, performance plan, low review, transfer, probation extension or exit that follows comes here. Check it's based on evidence and not a response to the concern (HR-024: protect against retaliation).</p>
+            {list.loading && !list.data ? <Loading /> : list.error ? <ErrorNote message={list.error} onRetry={list.reload} /> : rows.length === 0 ? <Empty>Nothing to check.</Empty> : (
+                <Table head={["Employee", "What happened", "After concern", "By", ""]}>
+                    {rows.map((w) => (
+                        <tr key={w.id}>
+                            <td className="px-3 py-2"><button className="font-medium hover:underline" onClick={() => openFile(w.employeeId, "cases")}>{w.employeeName}</button></td>
+                            <td className="px-3 py-2"><b>{WATCHED_ACTION_LABEL[w.action]}</b> · {day(w.at)}<div className="max-w-sm text-xs text-[#6b7280]">{w.detail}</div></td>
+                            <td className="whitespace-nowrap px-3 py-2">{w.grievanceRef}<div className="text-xs text-[#6b7280]">{Math.round((w.at - w.grievanceAt) / 864e5)} days before</div></td>
+                            <td className="px-3 py-2">{w.byName}</td>
+                            <td className="whitespace-nowrap px-3 py-2 text-right">{w.status === "OPEN" ? <><Btn small kind="outline" onClick={() => setReview({ w, status: "CLEARED", note: "" })}>Fair</Btn> <Btn small kind="danger" onClick={() => setReview({ w, status: "CONCERN", note: "" })}>Concern</Btn></> : <span className="text-xs"><Pill tone={w.status === "CLEARED" ? "green" : "red"}>{w.status === "CLEARED" ? "Fair" : "Concern"}</Pill><div className="text-[#6b7280]">{w.reviewNote}</div></span>}</td>
+                        </tr>
+                    ))}
+                </Table>
+            )}
+            {review && (
+                <Modal title={review.status === "CLEARED" ? "Fair: based on evidence" : "Concern: possible retaliation"} subtitle={`${review.w.employeeName} · ${WATCHED_ACTION_LABEL[review.w.action]}`} onClose={() => setReview(null)}
+                    footer={<><Btn kind="outline" onClick={() => setReview(null)}>Cancel</Btn><Btn kind={review.status === "CONCERN" ? "danger" : "primary"} disabled={busy || !review.note.trim()} onClick={async () => { const r = await run(() => peopleService.reviewWatch(review.w.id, { status: review.status, note: review.note }), showToast, "Recorded"); if (r) { setReview(null); list.reload(); } }}>Record</Btn></>}>
+                    <Field label="What you checked" hint={review.status === "CONCERN" ? "Say what you'll do: pause the action, speak to the manager, open a case." : "E.g. evidence predates the concern; employee asked for the transfer."}><TextArea value={review.note} onChange={(e) => setReview({ ...review, note: e.target.value })} /></Field>
+                </Modal>
+            )}
+        </Card>
     );
 };
 
@@ -144,8 +180,11 @@ export const CaseModal = ({ initial, onClose }: { initial: HrCase; onClose: () =
     const [waived, setWaived] = useState("");
     const [cp, setCp] = useState<{ i: number; result: PipCheckpoint["result"]; note: string } | null>(null);
     const [closeNote, setCloseNote] = useState("");
+    const [pipOutcome, setPipOutcome] = useState<PipOutcome | "">("");
+    const [newCp, setNewCp] = useState({ date: "", target: "" });
     const apply = (r: HrCase | null) => { if (r) setC(r); };
-    const decIssues = c.kind === "DISCIPLINARY" ? disciplinaryDecisionProblems(c, outcome, decision, isAdmin, waived) : [];
+    const decIssues = c.kind === "DISCIPLINARY" ? disciplinaryDecisionProblems(c, outcome, decision, isAdmin, waived)
+        : c.kind === "PIP" ? pipCloseProblems(c, pipOutcome || undefined, decision, { newCheckpoint: { dueOn: fromDateInput(newCp.date), target: newCp.target }, now: Date.now() }) : [];
     const open = c.status !== "CLOSED";
     const canDecide = open && c.status !== "DECIDED" && !(c.kind === "GRIEVANCE" && c.routedTo === "HQ" && !isAdmin);
 
@@ -188,7 +227,7 @@ export const CaseModal = ({ initial, onClose }: { initial: HrCase; onClose: () =
                     )}
                     {c.decision && (
                         <div className="rounded-lg bg-gray-50 p-3">
-                            <div className="font-semibold">Decision{c.outcome && `: ${OUTCOME_LABEL[c.outcome]}`}</div>
+                            <div className="font-semibold">Decision{c.outcome && `: ${OUTCOME_LABEL[c.outcome]}`}{c.pipOutcome && `: ${PIP_OUTCOME_LABEL[c.pipOutcome]}`}</div>
                             <p>{c.decision}</p>
                             <p className="text-xs text-[#6b7280]">{c.decidedByName} · {dayTime(c.decidedAt)}{c.appealBy && ` · appeal by ${day(c.appealBy)}`}</p>
                         </div>
@@ -204,9 +243,21 @@ export const CaseModal = ({ initial, onClose }: { initial: HrCase; onClose: () =
                                     {!c.employeeResponse && <Input value={waived} onChange={(e) => setWaived(e.target.value)} placeholder="If they refused to respond, say so and when they were asked" />}
                                 </>
                             )}
-                            <TextArea value={decision} onChange={(e) => setDecision(e.target.value)} placeholder={c.kind === "PIP" ? "Outcome: standard met, extended, or moving to another step" : "Decision and the reasons, referring to the evidence"} />
+                            {c.kind === "PIP" && (
+                                <>
+                                    <div className="flex flex-wrap gap-2">{(Object.keys(PIP_OUTCOME_LABEL) as PipOutcome[]).map((o) => <Btn key={o} small kind={pipOutcome === o ? "primary" : "outline"} onClick={() => setPipOutcome(o)}>{PIP_OUTCOME_LABEL[o]}</Btn>)}</div>
+                                    {pipOutcome === "EXTENDED" && (
+                                        <div className="grid gap-2 sm:grid-cols-3">
+                                            <Input type="date" value={newCp.date} onChange={(e) => setNewCp({ ...newCp, date: e.target.value })} aria-label="New checkpoint date" />
+                                            <Input className="sm:col-span-2" value={newCp.target} onChange={(e) => setNewCp({ ...newCp, target: e.target.value })} placeholder="Measurable target for the new checkpoint" />
+                                        </div>
+                                    )}
+                                    {pipOutcome === "ESCALATED" && <p className="text-xs text-[#6b7280]">A plan isn't a route to dismissal by itself: open a disciplinary case if there's misconduct, or record the next step (redeployment, HQ review).</p>}
+                                </>
+                            )}
+                            <TextArea value={decision} onChange={(e) => setDecision(e.target.value)} placeholder={c.kind === "PIP" ? "The evidence for this outcome" : "Decision and the reasons, referring to the evidence"} />
                             {decIssues.length > 0 && <ul className="list-disc pl-5 text-xs text-amber-800">{decIssues.map((x) => <li key={x}>{x}</li>)}</ul>}
-                            <Btn small disabled={busy || decIssues.length > 0 || !decision.trim()} onClick={async () => apply(await run(() => peopleService.decideCase(c.id, { decision, outcome: c.kind === "DISCIPLINARY" ? outcome : undefined, responseWaived: waived || undefined }), showToast, "Decision recorded"))}>Record decision</Btn>
+                            <Btn small disabled={busy || decIssues.length > 0 || !decision.trim()} onClick={async () => apply(await run(() => peopleService.decideCase(c.id, { decision, outcome: c.kind === "DISCIPLINARY" ? outcome : undefined, responseWaived: waived || undefined, pipOutcome: c.kind === "PIP" ? (pipOutcome || undefined) : undefined, newCheckpoint: pipOutcome === "EXTENDED" ? { dueOn: fromDateInput(newCp.date) ?? 0, target: newCp.target } : null }), showToast, "Decision recorded"))}>{c.kind === "PIP" ? (pipOutcome === "EXTENDED" ? "Extend the plan" : "Close the plan") : "Record decision"}</Btn>
                         </div>
                     )}
                     {open && (c.status === "DECIDED" || c.status === "APPEAL" || c.kind === "GRIEVANCE") && (

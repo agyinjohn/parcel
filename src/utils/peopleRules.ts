@@ -14,10 +14,10 @@ export const EMPLOYMENT_TYPE_LABEL: Record<EmploymentType, string> = {
 export const DEVELOPMENTAL_TYPES: EmploymentType[] = ["TEMPORARY", "INTERN", "NATIONAL_SERVICE"];
 
 export type EmployeeStatus =
-    | "PRE_START" | "ONBOARDING" | "PROBATION" | "CONFIRMED" | "ACTING" | "ON_LEAVE" | "SUSPENDED" | "NOTICE" | "EXIT_CLEARANCE" | "SEPARATED";
+    | "PRE_START" | "ONBOARDING" | "PROBATION" | "CONFIRMED" | "ACTING" | "ON_LEAVE" | "SUSPENDED" | "NOTICE" | "EXIT_CLEARANCE" | "SEPARATED" | "ARCHIVED";
 export const EMPLOYEE_STATUS_LABEL: Record<EmployeeStatus, string> = {
     PRE_START: "Pre-start", ONBOARDING: "Onboarding", PROBATION: "Probation", CONFIRMED: "Confirmed", ACTING: "Acting", ON_LEAVE: "On leave",
-    SUSPENDED: "Suspended", NOTICE: "Serving notice", EXIT_CLEARANCE: "Exit clearance", SEPARATED: "Separated",
+    SUSPENDED: "Suspended", NOTICE: "Serving notice", EXIT_CLEARANCE: "Exit clearance", SEPARATED: "Separated", ARCHIVED: "Archived",
 };
 /** Statuses that count as working staff (on schedules, expected at work). */
 export const WORKING_STATUSES: EmployeeStatus[] = ["ONBOARDING", "PROBATION", "CONFIRMED", "ACTING", "NOTICE"];
@@ -175,7 +175,19 @@ export interface Probation {
     decidedAt?: number | null;
     decidedByName?: string | null;
     extendedTo?: number | null;
+    /** HR-011 steps 1–2: what "good" looks like in weeks 1–4 (learning, supervised work). */
+    phase1Targets?: string | null;
+    /** HR-011 step 5: independent-performance targets for months 2–3. */
+    phase2Targets?: string | null;
+    targetsUpdatedAt?: number | null;
+    targetsByName?: string | null;
 }
+/** Targets must be written down before the check-ins that judge them (HR-011: "probation is not passive waiting"). */
+export const probationTargetProblem = (p: Pick<Probation, "phase1Targets" | "phase2Targets">, checkInKey: string): string | null => {
+    if ((checkInKey === "w2" || checkInKey === "w4") && !p.phase1Targets?.trim()) return "Set the Phase 1 targets (weeks 1–4) first, so the check-in has something to measure against";
+    if ((checkInKey === "m2" || checkInKey === "m3") && !p.phase2Targets?.trim()) return "Set the Phase 2 targets (months 2–3, independent work) first";
+    return null;
+};
 export const addMonths = (t: number, months: number) => { const d = new Date(t); d.setMonth(d.getMonth() + months); return d.getTime(); };
 export type CheckpointState = "DONE" | "DUE" | "OVERDUE" | "UPCOMING";
 export const probationSchedule = (p: Probation, now: number, graceDays = 3) =>
@@ -188,6 +200,7 @@ export const probationSchedule = (p: Probation, now: number, graceDays = 3) =>
 /** "Do not wait until the final probation day to reveal known performance problems." */
 export const probationDecisionProblems = (p: Probation, decision: ProbationDecision, note: string): string[] => {
     const out: string[] = [];
+    if (!p.phase1Targets?.trim() || !p.phase2Targets?.trim()) out.push("Record the Phase 1 and Phase 2 targets: the decision is judged against them");
     const sched = probationSchedule(p, Date.now());
     const missing = sched.filter((c) => c.key !== "m3" && !c.done);
     if (missing.length) out.push(`Record the earlier check-ins first: ${missing.map((m) => m.label.toLowerCase()).join(", ")}`);
@@ -213,7 +226,28 @@ export interface AttendanceRow {
     status: AttendanceStatus;
     reason?: string | null;
     correctedByName?: string | null;
+    /** The employee's own advance notice (HR-012 step 2), attached by the server. */
+    reported?: AttendanceReport | null;
 }
+/** Staff tell their manager before the shift that they'll be late or can't come. It doesn't excuse the day: the manager decides. */
+export interface AttendanceReport { kind: "LATE" | "ABSENT"; reason: string; expectedAt?: string | null; at: number }
+export const attendanceReportProblems = (r: { date: string; kind: string; reason: string; expectedAt?: string | null }, today: string): string[] => {
+    const p: string[] = [];
+    const max = new Date(`${today}T12:00:00`); max.setDate(max.getDate() + 7);
+    if (r.date < today) p.push("You can only report today or a coming day. Ask your manager to correct a past day");
+    if (r.date > max.toISOString().slice(0, 10)) p.push("More than a week ahead? Request leave instead");
+    if (r.kind !== "LATE" && r.kind !== "ABSENT") p.push("Say whether you'll be late or absent");
+    if (!r.reason.trim()) p.push("Give the reason");
+    if (r.kind === "LATE" && !/^\d{2}:\d{2}$/.test(r.expectedAt ?? "")) p.push("Say what time you expect to arrive");
+    return p;
+};
+/** Repeated attendance problems in a period (HR-012 step 4): absences nobody explained, and late arrivals. */
+export const attendanceConcern = (rows: Pick<AttendanceRow, "status" | "reported" | "reason">[], limits: { absences: number; lates: number }) => {
+    const unexplained = rows.filter((r) => r.status === "ABSENT" && !r.reported && !r.reason).length;
+    const absences = rows.filter((r) => r.status === "ABSENT").length;
+    const lates = rows.filter((r) => r.status === "LATE").length;
+    return { unexplained, absences, lates, flagged: unexplained >= limits.absences || lates >= limits.lates };
+};
 /** Minutes after shift start. */
 export const minutesLate = (date: string, shiftStart: string, clockInAt: number) => {
     const [h, m] = shiftStart.split(":").map(Number);
@@ -381,6 +415,9 @@ export interface Review {
     reviewerName?: string;
     createdAt: number;
     finalisedAt?: number | null;
+    /** HR-015 step 1: the KPI plan agreed at the start of the period, or why there wasn't one. */
+    kpiPlanId?: string | null;
+    noPlanReason?: string | null;
 }
 export const reviewTotal = (card: Scorecard, scores: ReviewScore[]) => {
     let total = 0;
@@ -408,13 +445,85 @@ export const reviewProblems = (card: Scorecard, r: Pick<Review, "scores">): stri
 export const pointsFrom = (frac: number | null | undefined, weight: number) => (frac == null || Number.isNaN(frac) ? null : Math.round(Math.max(0, Math.min(1, frac)) * weight * 10) / 10);
 
 // ── Recognition (HR-019) ──────────────────────────────────────────
-export const recognitionProblems = (o: { total: number; minScore: number; integrityFlag?: string | null; openCases: { kind: CaseKind; status: CaseStatus }[] }): string[] => {
+export const recognitionProblems = (o: { total: number; minScore: number; integrityFlag?: string | null; openCases: { kind: CaseKind; status: CaseStatus }[]; card?: Scorecard; scores?: ReviewScore[] }): string[] => {
     const p: string[] = [];
+    // HR-019: "Never reward delivery volume in a way that encourages unsafe riding or false statuses."
+    for (const d of o.card?.dimensions ?? []) {
+        if (!RISK_DIMENSIONS.includes(d.key)) continue;
+        const sc = o.scores?.find((x) => x.key === d.key)?.score;
+        if (sc != null && sc < d.weight * 0.8) p.push(`${d.label} scored ${sc}/${d.weight}: a high total can't make up for that (HR-019)`);
+    }
     if (o.total < o.minScore) p.push(`Score ${o.total} is below the ${o.minScore} needed for recognition`);
     if (o.integrityFlag) p.push(`Integrity/safety issue in the period: ${o.integrityFlag}`);
     if (o.openCases.some((c) => c.kind === "DISCIPLINARY" && c.status !== "CLOSED")) p.push("An open disciplinary case must be closed first");
     return p;
 };
+
+/** Dimensions where a weak score blocks a reward, whatever the total: safety, cash and data/POD integrity. */
+export const RISK_DIMENSIONS = ["safety", "cash", "pod", "privacy", "data", "reconciliation"];
+
+// ── KPI plans: agreed at the start of the period (HR-015 step 1) ──
+export interface KpiPlan {
+    id: string; employeeId: string; employeeName?: string; officeId?: string; role: StaffRole; period: string; scorecardVersion: number;
+    targets: { key: string; target: string }[]; note?: string | null;
+    agreedAt: number; agreedByName?: string; acknowledgedAt?: number | null; employeeNote?: string | null;
+}
+export const kpiPlanProblems = (card: Scorecard, plan: { period: string; targets: { key: string; target: string }[] }): string[] => {
+    const p: string[] = [];
+    if (!/^\d{4}-(Q[1-4]|\d{2})$/.test(plan.period)) p.push("Choose the period");
+    const missing = card.dimensions.filter((d) => !plan.targets.find((t) => t.key === d.key)?.target.trim());
+    if (missing.length) p.push(`Write the target for: ${missing.map((d) => d.label.toLowerCase()).join("; ")}`);
+    return p;
+};
+/** A review should measure against KPIs agreed at the start; without a plan the reviewer says why. */
+export const reviewStartProblems = (hasPlan: boolean, noPlanReason?: string | null): string[] =>
+    hasPlan || noPlanReason?.trim() ? [] : ["No KPIs were agreed for this period. Agree them first, or say why (e.g. new starter mid-quarter)"];
+
+// ── Calibration: similar roles scored consistently across stations (HR-015 step 8) ──
+export const calibration = (rows: { role: StaffRole; officeId: string; officeName: string; total: number }[], gap = 10) => {
+    const roles = [...new Set(rows.map((r) => r.role))];
+    return roles.map((role) => {
+        const mine = rows.filter((r) => r.role === role);
+        const avg = mine.reduce((t, r) => t + r.total, 0) / mine.length;
+        const stations = [...new Set(mine.map((r) => r.officeId))].map((officeId) => {
+            const st = mine.filter((r) => r.officeId === officeId);
+            const a = st.reduce((t, r) => t + r.total, 0) / st.length;
+            const totals = st.map((r) => r.total);
+            return { officeId, officeName: st[0].officeName, count: st.length, avg: Math.round(a * 10) / 10, min: Math.min(...totals), max: Math.max(...totals), diff: Math.round((a - avg) * 10) / 10, outlier: mine.length > st.length && Math.abs(a - avg) >= gap };
+        }).sort((a, b) => b.avg - a.avg);
+        return { role, count: mine.length, avg: Math.round(avg * 10) / 10, stations };
+    });
+};
+
+// ── Performance plan endings (HR-017 step 8) ─────────────────────
+export type PipOutcome = "MET" | "EXTENDED" | "ESCALATED";
+export const PIP_OUTCOME_LABEL: Record<PipOutcome, string> = { MET: "Standard met: plan closed", EXTENDED: "Extended: more time, justified", ESCALATED: "Escalated to HR action" };
+export const pipCloseProblems = (c: { checkpoints?: PipCheckpoint[]; notes?: CaseNote[] }, outcome: PipOutcome | undefined, note: string, extra: { newCheckpoint?: { dueOn?: number | null; target?: string } | null; now: number }): string[] => {
+    const p: string[] = [];
+    if (!outcome) p.push("Choose how the plan ends");
+    const open = (c.checkpoints ?? []).filter((k) => !k.result && k.dueOn <= extra.now);
+    if (outcome && outcome !== "EXTENDED" && (c.checkpoints ?? []).some((k) => !k.result)) p.push("Record the result of every checkpoint first");
+    if (outcome === "EXTENDED") {
+        if (open.length) p.push("Record the checkpoints already due before extending");
+        if (!extra.newCheckpoint?.dueOn || !extra.newCheckpoint.target?.trim()) p.push("Add the new checkpoint: a date and a measurable target");
+        if ((c.notes ?? []).filter((n) => n.kind === "DECISION" && /extended/i.test(n.text)).length >= 1) p.push("The plan has already been extended once: close it or escalate");
+    }
+    if (!note.trim()) p.push(outcome === "ESCALATED" ? "Say what happens next (e.g. disciplinary process) and why" : "Summarise the evidence for the outcome");
+    return p;
+};
+
+// ── Retaliation watch (HR-024 step 7) ─────────────────────────────
+/** Actions taken against someone who raised a concern in the last 12 months are reviewed by HQ. */
+export type WatchedAction = "DISCIPLINARY" | "PIP" | "LOW_REVIEW" | "TRANSFER" | "EXIT" | "PROBATION";
+export const WATCHED_ACTION_LABEL: Record<WatchedAction, string> = {
+    DISCIPLINARY: "Disciplinary case opened", PIP: "Performance plan opened", LOW_REVIEW: "Low review score", TRANSFER: "Transfer proposed", EXIT: "Exit started", PROBATION: "Probation extended or ended",
+};
+export interface RetaliationWatch {
+    id: string; employeeId: string; employeeName?: string; officeId?: string; action: WatchedAction; detail: string; byName?: string; at: number;
+    grievanceRef: string; grievanceAt: number; status: "OPEN" | "CLEARED" | "CONCERN"; reviewNote?: string | null; reviewedByName?: string | null; reviewedAt?: number | null;
+}
+export const recentGrievance = (cases: Pick<HrCase, "kind" | "employeeId" | "openedAt" | "ref">[], employeeId: string, now: number) =>
+    cases.filter((c) => c.kind === "GRIEVANCE" && c.employeeId === employeeId && c.openedAt > now - 365 * DAY_MS).sort((a, b) => b.openedAt - a.openedAt)[0] ?? null;
 
 // ── Cases: coaching/PIP, discipline, grievance (HR-017, 018, 024) ─
 export type CaseKind = "PIP" | "DISCIPLINARY" | "GRIEVANCE";
@@ -463,6 +572,8 @@ export interface HrCase {
     category?: GrievanceCategory | null;
     confidential?: boolean;
     routedTo?: "BRANCH" | "HQ";
+    /** How a performance plan ended (HR-017 step 8). */
+    pipOutcome?: PipOutcome | null;
     // Common
     decision?: string | null;
     decidedAt?: number | null;
@@ -564,6 +675,11 @@ export interface PeopleSettings {
     maxCarryOverDays: number;
     leaveNoticeDays: number;
     recognitionMinScore: number;
+    /** Flag someone for a conversation after this many unexplained absences / late arrivals in 30 days (HR-012). */
+    absenceAlertCount: number;
+    lateAlertCount: number;
+    /** Keep a leaver's file this many years after the final day (Appendix F: archive; HR-025 step 9). */
+    recordRetentionYears: number;
     publicHolidays: string[];
     scorecards: Scorecard[];
 }
@@ -579,6 +695,89 @@ export const DEFAULT_PEOPLE_SETTINGS: PeopleSettings = {
     maxCarryOverDays: 5,
     leaveNoticeDays: 7,
     recognitionMinScore: 85,
+    absenceAlertCount: 3,
+    lateAlertCount: 4,
+    recordRetentionYears: 6,
     publicHolidays: ["2026-12-04", "2026-12-25", "2026-12-26", "2027-01-01", "2027-01-07", "2027-03-06"],
     scorecards: DEFAULT_SCORECARDS,
 };
+
+// ── Who can be given work today (HR-013, HR-025) ──────────────────
+/**
+ * Why someone can't be given parcels today, or null if they can. Applies whatever the training policy is:
+ * leave, suspension and separation always block; training is checked separately.
+ */
+export const availabilityProblem = (
+    e: { name: string; status: EmployeeStatus; accessActive: boolean },
+    ctx: { today: string; leave: Pick<LeaveRequest, "from" | "to" | "status" | "type">[]; finalDay?: string | null },
+): string | null => {
+    if (e.status === "SEPARATED" || e.status === "ARCHIVED" || e.status === "EXIT_CLEARANCE") return `${e.name} has left M&M and can't be given work.`;
+    if (e.status === "SUSPENDED") return `${e.name} is suspended and can't be given work until HQ lifts the suspension.`;
+    if (e.status === "PRE_START") return `${e.name} hasn't started yet.`;
+    if (ctx.finalDay && ctx.today > ctx.finalDay) return `${e.name}'s final day was ${ctx.finalDay}. Close the exit instead.`;
+    const away = ctx.leave.find((l) => (l.status === "APPROVED" || l.status === "TAKEN") && l.from <= ctx.today && l.to >= ctx.today);
+    if (away) return `${e.name} is on ${LEAVE_TYPE_LABEL[away.type].toLowerCase()} leave until ${away.to}. Choose someone else, or cancel the leave first.`;
+    if (e.status === "ON_LEAVE") return `${e.name} is marked on leave.`;
+    if (!e.accessActive) return `${e.name}'s ParcelFlow access is off.`;
+    return null;
+};
+
+// ── Temporary, intern and national service staff (HR-023) ─────────
+export type EndAssessmentOutcome = "SUITABLE" | "EXTEND" | "NOT_SUITABLE";
+export const END_ASSESSMENT_LABEL: Record<EndAssessmentOutcome, string> = {
+    SUITABLE: "Suitable for further engagement", EXTEND: "Extend the assignment", NOT_SUITABLE: "Not suitable for further engagement",
+};
+export interface EndAssessment { outcome: EndAssessmentOutcome; objectivesMet: "MET" | "PARTLY" | "NOT_MET"; note: string; at: number; byName?: string }
+export const endAssessmentProblems = (a: { outcome?: string; objectivesMet?: string; note?: string }, objectives?: string | null): string[] => {
+    const p: string[] = [];
+    if (!objectives?.trim()) p.push("Record the learning and performance objectives first (HR-023 step 4)");
+    if (!a.objectivesMet) p.push("Say whether the objectives were met");
+    if (!a.outcome) p.push("Choose the recommendation");
+    if (!a.note?.trim()) p.push("Give the evidence: what they did well and where they fell short");
+    return p;
+};
+
+// ── Training needs analysis (HR-020) ──────────────────────────────
+/** Which skill a weak scorecard dimension points to, so poor results turn into planned training. */
+export const DIMENSION_SKILL: Record<string, string> = {
+    cash: "cash_collection", safety: "safe_riding", pod: "pod", customer: "customer_service", delivery: "parcel_custody",
+    counter_cash: "counter_cash", intake: "intake", custody: "parcel_custody", privacy: "data_privacy", data: "data_privacy",
+    accuracy: "call_handling", resolution: "call_handling", escalation: "call_handling", reconciliation: "reconciliation",
+};
+export interface TrainingNeedSignal { source: "INCIDENTS" | "REVIEWS" | "ASSESSMENTS" | "DISCIPLINE" | "CASH" | "COMPLAINTS" | "AUDIT"; count: number; text: string }
+export interface TrainingNeed {
+    competency: string; officeId: string; officeName?: string;
+    needed: number; notSignedOff: number; refresherDue: number; failedAssessments: number;
+    signals: TrainingNeedSignal[];
+    plannedSessions: number;
+    /** After sign-off: first-time pass rate and problems seen in people already signed off (training effectiveness). */
+    firstTimePassRate: number | null; issuesAfterSignOff: number;
+}
+export type NeedPriority = "HIGH" | "MEDIUM" | "LOW";
+/** Controlled skills with people working unsigned or problems in the field come first (HR-020 step 3). */
+export const needPriority = (n: Pick<TrainingNeed, "competency" | "notSignedOff" | "refresherDue" | "failedAssessments" | "signals" | "issuesAfterSignOff">): NeedPriority => {
+    const controlled = !!competency(n.competency)?.controlled;
+    const signals = n.signals.reduce((t, x) => t + x.count, 0);
+    if (controlled && (n.notSignedOff > 0 || n.refresherDue > 0 || signals > 0)) return "HIGH";
+    if (signals > 0 || n.failedAssessments > 0 || n.issuesAfterSignOff > 0 || n.notSignedOff > 0) return "MEDIUM";
+    return "LOW";
+};
+
+// ── Payroll adjustments (HR-014 step 2) ───────────────────────────
+export type PayAdjustmentKind = "OVERTIME" | "VARIABLE" | "DEDUCTION";
+export const PAY_ADJUSTMENT_LABEL: Record<PayAdjustmentKind, string> = { OVERTIME: "Overtime", VARIABLE: "Variable pay / bonus", DEDUCTION: "Deduction" };
+export interface PayAdjustment { id: string; employeeId: string; month: string; kind: PayAdjustmentKind; amount: number; hours?: number | null; reason: string; evidenceUrl?: string | null; approvedByName?: string; at: number }
+export const payAdjustmentProblems = (a: { kind?: string; amount?: number; hours?: number | null; reason?: string; month?: string }, monthlySalary?: number | null): { errors: Record<string, string>; warnings: string[] } => {
+    const errors: Record<string, string> = {};
+    const warnings: string[] = [];
+    if (!a.kind) errors.kind = "Choose the type";
+    if (!(Number(a.amount) > 0)) errors.amount = "Enter the amount";
+    if (a.kind === "OVERTIME" && !(Number(a.hours) > 0)) errors.hours = "Enter the hours worked";
+    if (!a.reason?.trim()) errors.reason = a.kind === "DEDUCTION" ? "Say what it's for and the agreement or evidence (no deduction without authority)" : "Say what it's for and who approved it";
+    if (!/^\d{4}-\d{2}$/.test(a.month ?? "")) errors.month = "Choose the month";
+    if (a.kind === "DEDUCTION" && monthlySalary && Number(a.amount) > monthlySalary / 3) warnings.push("Large deduction (over a third of salary): check it's agreed in writing and lawful");
+    return { errors, warnings };
+};
+
+// ── Critical-role backup tests (HR-026 step 5) ────────────────────
+export const backupTestDue = (lastTestedAt: number | null | undefined, now: number, months = 12) => !lastTestedAt || lastTestedAt < addMonths(now, -months);

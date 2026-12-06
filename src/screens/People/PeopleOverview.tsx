@@ -17,6 +17,7 @@ export const PeopleOverview = () => {
     const passRate = d.training.assessed ? d.training.passed / d.training.assessed : null;
     const items = [
         ...a.untrainedWorking.map((x) => ({ key: `u-${x.employeeId}`, tone: "red" as const, text: <><b>{x.name}</b> isn't signed off for {x.competencies.map(compLabel).join(", ").toLowerCase()}: no independent work on these yet</>, onClick: () => openFile(x.employeeId, "training") })),
+        ...(a.attendanceConcerns ?? []).map((x) => ({ key: `a-${x.employeeId}`, tone: "red" as const, text: <><b>{x.name}</b>: {[x.unexplained ? `${x.unexplained} unexplained absence${x.unexplained === 1 ? "" : "s"}` : "", x.lates ? `${x.lates} late arrival${x.lates === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")} in 30 days. Talk to them and record what's agreed</>, onClick: () => openFile(x.employeeId, "attendance") })),
         ...a.exitsOpen.map((x) => ({ key: `x-${x.id}`, tone: x.outstanding ? "red" as const : "amber" as const, text: <><b>{x.name}</b> leaves {day(x.finalDay)}: {x.outstanding ? `${x.outstanding} clearance item${x.outstanding === 1 ? "" : "s"} open` : "cleared, ready to close"}</>, onClick: () => go("moves") })),
         ...a.checkInsDue.map((x) => ({ key: `c-${x.employeeId}-${x.label}`, tone: x.overdue ? "red" as const : "amber" as const, text: <><b>{x.name}</b>: probation check-in ({x.label.toLowerCase()}) {x.overdue ? "overdue since" : "due"} {day(x.dueOn)}</>, onClick: () => openFile(x.employeeId, "probation") })),
         ...a.readyToSignOff.map((x) => ({ key: `s-${x.employeeId}-${x.competency}`, tone: "orange" as const, text: <><b>{x.name}</b> passed the assessment for {compLabel(x.competency).toLowerCase()}: ready to sign off</>, onClick: () => openFile(x.employeeId, "training") })),
@@ -31,7 +32,7 @@ export const PeopleOverview = () => {
                 <Stat label="On time (30 days)" value={pct(d.attendance30.punctualityRate)} hint={`${d.attendance30.lates} late arrivals`} tone={(d.attendance30.punctualityRate ?? 1) < 0.85 ? "amber" : undefined} />
                 <Stat label="Training signed off" value={pct(trainedPct)} hint={`${d.training.authorised} of ${d.training.required} required`} tone={(trainedPct ?? 1) < 0.95 ? "amber" : "green"} />
                 <Stat label="Assessment pass rate" value={pct(passRate)} hint={`${d.training.assessed} assessments`} />
-                <Stat label="Today" value={`${a.lateToday} late · ${a.absentToday} absent`} hint={<button className="text-[#ea690c] underline" onClick={() => go("attendance")}>Attendance register</button>} tone={a.absentToday ? "amber" : undefined} />
+                <Stat label="Today" value={`${a.lateToday} late · ${a.absentToday} absent`} hint={<>{a.reportedToday ? `${a.reportedToday} told you in advance · ` : ""}<button className="text-[#ea690c] underline" onClick={() => go("attendance")}>Attendance register</button></>} tone={a.absentToday ? "amber" : undefined} />
             </div>
 
             <div className="grid gap-4 lg:grid-cols-3">
@@ -44,6 +45,7 @@ export const PeopleOverview = () => {
                         <AttentionRow tone={a.openCases ? "amber" : "green"} onClick={() => go("cases")}>{a.openCases} open case{a.openCases === 1 ? "" : "s"} (plans, discipline, concerns)</AttentionRow>
                         <AttentionRow tone={a.filesIncomplete ? "amber" : "green"} onClick={() => go("staff", { filter: "incomplete" })}>{a.filesIncomplete} personnel file{a.filesIncomplete === 1 ? "" : "s"} incomplete</AttentionRow>
                         <AttentionRow tone={a.backupsMissing ? "red" : "green"} onClick={() => go("staff", { filter: "backups" })}>{a.backupsMissing} critical role{a.backupsMissing === 1 ? "" : "s"} with no backup</AttentionRow>
+                        {a.watchOpen != null && <AttentionRow tone={a.watchOpen ? "red" : "green"} onClick={() => go("cases")}>{a.watchOpen} fairness check{a.watchOpen === 1 ? "" : "s"} after a concern (HQ)</AttentionRow>}
                         <AttentionRow tone={a.untrainedWorking.length ? "red" : "green"} onClick={() => go("staff", { filter: "untrained" })}>{a.untrainedWorking.length} working without a sign-off</AttentionRow>
                     </ul>
                 </Card>

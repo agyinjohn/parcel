@@ -6,10 +6,10 @@
  */
 import {
     DAY_MS, DEFAULT_PEOPLE_SETTINGS, DEVELOPMENTAL_TYPES, HQ_GRIEVANCES, ONBOARDING_ITEMS, PROBATION_CHECKPOINTS, WORKING_STATUSES, addMonths, attendanceStatusOf,
-    attendanceSummary, autoClearance, backupReadiness, clearanceOutstanding, competenciesFor, competency, disciplinaryDecisionProblems, fileCompleteness,
+    attendanceSummary, autoClearance, availabilityProblem, backupReadiness, clearanceOutstanding, competenciesFor, competency, disciplinaryDecisionProblems, fileCompleteness,
     leaveBalance, leaveProblems, overlaps, pipProblems, pointsFrom, probationDecisionProblems, probationSchedule, recognitionProblems, requiredFileDocs,
     reviewProblems, reviewTotal, scorecardFor, scorecardProblems, signOffProblems, trainingState, untrainedControlled, workingDays,
-    type Accountability, type AttendanceRow, type FileDoc, type HrCase, type LeaveRequest, type PeopleSettings, type Probation, type Review, type StaffRole,
+    type Accountability, type AttendanceReport, type AttendanceRow, attendanceReportProblems, attendanceConcern, probationTargetProblem, endAssessmentProblems, END_ASSESSMENT_LABEL, DIMENSION_SKILL, COMPETENCIES, type TrainingNeed, type TrainingNeedSignal, type PayAdjustment, payAdjustmentProblems, PAY_ADJUSTMENT_LABEL, kpiPlanProblems, reviewStartProblems, pipCloseProblems, recentGrievance, WATCHED_ACTION_LABEL, PIP_OUTCOME_LABEL, type KpiPlan, type RetaliationWatch, type WatchedAction, type FileDoc, type HrCase, type LeaveRequest, type PeopleSettings, type Probation, type Review, type StaffRole,
     type TrainingRecord, CLEARANCE_ITEMS, accountabilityText, ADMIN_ONLY_OUTCOMES, OUTCOME_LABEL,
 } from "../utils/peopleRules";
 import type { CriticalRole, Employee, Exit, Movement, PayrollInputRow, SalaryChange, TrainingSession } from "../services/peopleService";
@@ -51,6 +51,11 @@ export const peopleState = {
     recognitions: [] as { id: string; employeeId: string; employeeName: string; officeId?: string; title: string; reason: string; amount?: number | null; at: number; byName?: string }[],
     timeline: [] as { employeeId: string; at: number; text: string; byName?: string }[],
     carriedOver: {} as Record<string, number>,
+    /** Advance notices from staff: late / absent (HR-012). */
+    reports: [] as (AttendanceReport & { id: string; employeeId: string; date: string })[],
+    kpiPlans: [] as KpiPlan[],
+    payAdjustments: [] as PayAdjustment[],
+    watch: [] as RetaliationWatch[],
 };
 
 let assertTrained: (riderId: string) => void = () => {};
@@ -94,6 +99,7 @@ export const registerPeople = (on: On, ctx: Ctx) => {
             startDate: p.start, endDate: p.end ?? null, supervisorId: null, supervisorName: null, shiftStart: shiftOf(p.role), emergencyContact: null,
             monthlySalary: p.salary, allowances: p.role === "RIDER" ? 300 : 0, onboarding: {}, accessActive: !!p.userId && p.status !== "ONBOARDING", createdAt: p.start - 5 * DAY_MS,
         };
+        if (DEVELOPMENTAL_TYPES.includes(e.employmentType)) e.objectives = "Learn pre-delivery calls and complaint logging; handle 40 calls a day with correct records by month 2; follow the privacy rules (Vol. 8).";
         S.employees.push(e);
         log(e.id, `Joined as ${e.jobTitle} at ${e.officeName}`, "Abena Owusu", e.startDate);
         S.carriedOver[e.id] = i % 4;
@@ -164,7 +170,7 @@ export const registerPeople = (on: On, ctx: Ctx) => {
     if (fiifiE) {
         S.probations.push({ employeeId: fiifiE.id, startOn: fiifiE.startDate, endOn: addMonths(fiifiE.startDate, 3), checkIns: [
             { key: "w2", at: fiifiE.startDate + 15 * DAY_MS, ratings: { Attendance: "MEETS", "Learning speed": "MEETS", Initiative: "DEVELOPING", "Following instructions": "MEETS", "Customer treatment": "MEETS", Integrity: "MEETS", "Role outputs": "DEVELOPING" }, notes: "Learns routes quickly. Needs to slow down near Kaneshie market.", byName: manager.name },
-        ] });
+        ], phase1Targets: "Signed off for parcel custody, POD and cash by week 4. On time every day. Knows the Kaneshie and Dansoman routes.", phase2Targets: "From month 2: 20+ deliveries a day on his own, at least 90% delivered first attempt, no cash shortages, no safety incidents.", targetsUpdatedAt: fiifiE.startDate + DAY_MS, targetsByName: manager.name });
     }
     S.probations.push({ employeeId: adwoa.id, startOn: adwoa.startDate, endOn: addMonths(adwoa.startDate, 3), checkIns: [] });
 
@@ -261,8 +267,33 @@ export const registerPeople = (on: On, ctx: Ctx) => {
     crit("Branch manager", manager, akosua, "Daily reconciliation, cash-up sign-off, assigning parcels, fleet check-out", ago(50));
     crit("Counter cash-up", akosua, adwoa, "Counter cash, receipts, daily cash-up", ago(120));
     crit("Customer care lead", esi, null, "Pre-delivery calls, complaints, SMS", ago(200));
+    Object.assign(S.critical[0], { lastTestedAt: ago(48), lastTest: { result: "READY", note: "Acting branch manager for a week while Kofi was on leave: cash-up and dispatch ran on time.", byName: "Abena Owusu", movementId: null } });
+    S.payAdjustments.push({ id: id("adj"), employeeId: akosua.id, month: iso(Date.now()).slice(0, 7), kind: "OVERTIME", amount: 120, hours: 6, reason: "Sunday sorting for the December peak, approved by Kofi Mensah", approvedByName: "Kofi Mensah", at: ago(2) });
 
     S.recognitions.push({ id: id("rec"), employeeId: kwame.id, employeeName: kwame.name, officeId: kwame.officeId, title: "Rider of the quarter", reason: `${lastQ}: 96% delivered, no cash shortages, no safety issues.`, amount: 200, at: ago(60), byName: admin.name });
+    // An advance notice for today (HR-012): someone absent today told the manager first.
+    // Earlier quarter (for trends) and other stations' reviews (for calibration across branches, HR-015 step 8).
+    const prevQ = q(NOW - 184 * DAY_MS);
+    S.employees.filter((e) => ["RIDER", "FRONTDESK", "CALLER"].includes(e.role) && e.startDate < NOW - 200 * DAY_MS).forEach((e, k) => {
+        const card = scorecardFor(e.role, S.settings.scorecards)!;
+        const home = e.officeId === ctx.homeOfficeId;
+        const lift = home ? 0 : e.officeId.endsWith("kumasi") || k % 2 ? 0.12 : 0.02;
+        const mk = (base: number) => card.dimensions.map((d, j) => ({ key: d.key, score: Math.min(d.weight, Math.round(d.weight * (base + lift + ((k * 3 + j * 5) % 7) / 30) * 10) / 10), evidence: "" }));
+        S.reviews.push({ id: id("rev"), employeeId: e.id, employeeName: e.name, role: e.role, officeId: e.officeId, period: prevQ, scorecardVersion: card.version, scores: mk(0.62), strengths: "", gaps: "", actions: "Agreed at review.", status: "FINAL", reviewerName: manager.name, createdAt: NOW - 160 * DAY_MS, finalisedAt: NOW - 158 * DAY_MS, noPlanReason: "Before KPI plans were used" });
+        if (!home) S.reviews.push({ id: id("rev"), employeeId: e.id, employeeName: e.name, role: e.role, officeId: e.officeId, period: lastQ, scorecardVersion: card.version, scores: mk(0.7), strengths: "", gaps: "", actions: "Agreed at review.", status: "FINAL", reviewerName: "Station manager", createdAt: NOW - 70 * DAY_MS, finalisedAt: NOW - 68 * DAY_MS, noPlanReason: "Before KPI plans were used" });
+    });
+    // KPIs agreed at the start of this quarter for two riders (HR-015 step 1).
+    const thisQ = q(NOW);
+    S.employees.filter((e) => e.officeId === ctx.homeOfficeId && e.role === "RIDER" && e.status === "CONFIRMED").slice(0, 2).forEach((e, k) => {
+        const card = scorecardFor(e.role, S.settings.scorecards)!;
+        const T: Record<string, string> = { delivery: "95% of assigned parcels delivered", on_time: "90% on the promised day", cash: "No shortages; cash in by 18:00 daily", customer: "No upheld complaints", safety: "No accidents; daily inspection every working day", attendance: "On time 95% of days", pod: "Code or photo on 98% of deliveries" };
+        S.kpiPlans.push({ id: id("kpi"), employeeId: e.id, employeeName: e.name, officeId: e.officeId, role: e.role, period: thisQ, scorecardVersion: card.version, targets: card.dimensions.map((d) => ({ key: d.key, target: T[d.key] ?? "As the scorecard" })), agreedAt: NOW - 60 * DAY_MS, agreedByName: manager.name, acknowledgedAt: k === 0 ? NOW - 59 * DAY_MS : null });
+    });
+    // A fairness check waiting for HQ: Yaw raised a concern about his manager and a transfer was then proposed.
+    const yawG = S.cases.find((c) => c.kind === "GRIEVANCE" && c.employeeId === yaw?.id);
+    if (yaw && yawG) S.watch.push({ id: id("watch"), employeeId: yaw.id, employeeName: yaw.name, officeId: yaw.officeId, action: "TRANSFER", detail: "Accra Central → Kumasi: Kumasi needs a second rider; Yaw asked to move home.", byName: manager.name, at: NOW - 3 * DAY_MS, grievanceRef: yawG.ref, grievanceAt: yawG.openedAt, status: "OPEN" });
+    const absentToday = S.attendance.find((a) => a.date === iso(NOW) && a.status === "ABSENT");
+    if (absentToday) S.reports.push({ id: id("rep"), employeeId: absentToday.employeeId, date: absentToday.date, kind: "ABSENT", reason: "Child sick, taking her to the clinic this morning.", expectedAt: null, at: NOW - 3 * 36e5 });
 
     // ── Helpers ─────────────────────────────────────────────────
     const whoFrom = (config: any) => {
@@ -312,11 +343,24 @@ export const registerPeople = (on: On, ctx: Ctx) => {
     const visibleCase = (c: HrCase, m?: RegExpMatchArray) => !(m && isManager(m) && c.kind === "GRIEVANCE" && c.routedTo === "HQ");
     const balanceOf = (e: Employee) => leaveBalance(S.settings.annualLeaveDays, S.carriedOver[e.id] ?? 0, S.leave.filter((l) => l.employeeId === e.id));
     const leaveOn = (eid: string, date: string) => S.leave.some((l) => l.employeeId === eid && (l.status === "APPROVED" || l.status === "TAKEN") && overlaps(l, { from: date, to: date }));
+    /** HR-024 step 7: actions against someone who raised a concern in the last 12 months go to HQ for a fairness check. */
+    const watchIf = (e: Employee, action: WatchedAction, detail: string, byName: string) => {
+        const g = recentGrievance(S.cases, e.id, Date.now());
+        if (!g) return;
+        S.watch.unshift({ id: id("watch"), employeeId: e.id, employeeName: e.name, officeId: e.officeId, action, detail, byName, at: Date.now(), grievanceRef: g.ref, grievanceAt: g.openedAt, status: "OPEN" });
+        log(e.id, `${WATCHED_ACTION_LABEL[action]}: sent to HQ for a fairness check (concern ${g.ref})`, "ParcelFlow");
+    };
+    const reportOf = (eid: string, date: string) => { const r = S.reports.find((x) => x.employeeId === eid && x.date === date); return r ? { kind: r.kind, reason: r.reason, expectedAt: r.expectedAt ?? null, at: r.at } : null; };
+    const withReport = <T extends AttendanceRow>(a: T): T => ({ ...a, reported: reportOf(a.employeeId, a.date) });
     const refreshCritical = () => S.critical.forEach((c) => { c.readiness = backupReadiness(c.holderRole, c.backupId ? recordsOf(c.backupId) : null, Date.now()); c.holderName = S.employees.find((e) => e.id === c.holderId)?.name; c.backupName = c.backupId ? S.employees.find((e) => e.id === c.backupId)?.name : null; });
 
     assertTrained = (riderId: string) => {
         const e = S.employees.find((x) => x.userId === riderId);
-        if (!e || S.settings.trainingPolicy !== "BLOCK") return;
+        if (!e) return;
+        const exit = S.exits.find((x) => x.employeeId === e.id && x.status === "OPEN");
+        const away = availabilityProblem(e, { today: iso(Date.now()), leave: S.leave.filter((l) => l.employeeId === e.id), finalDay: exit ? iso(exit.finalDay) : null });
+        if (away) fail(409, `${away} (SOP HR-013 / HR-025)`);
+        if (S.settings.trainingPolicy !== "BLOCK") return;
         const missing = untrainedControlled(e.role, recordsOf(e.id), Date.now());
         if (missing.length) fail(409, `${e.name} isn't signed off yet for: ${missing.map((c) => c.label.toLowerCase()).join("; ")}. Training comes first (SOP HR-010).`);
     };
@@ -388,10 +432,10 @@ export const registerPeople = (on: On, ctx: Ctx) => {
         const required = working.flatMap((e) => competenciesFor(e.role).map((c) => ({ e, c })));
         const recs = S.training.filter((t) => ids.has(t.employeeId));
         const byStatus: Record<string, number> = {}; const byRole: Record<string, number> = {};
-        staff.filter((e) => e.status !== "SEPARATED").forEach((e) => { byStatus[e.status] = (byStatus[e.status] ?? 0) + 1; byRole[e.role] = (byRole[e.role] ?? 0) + 1; });
+        staff.filter((e) => !["SEPARATED", "ARCHIVED"].includes(e.status)).forEach((e) => { byStatus[e.status] = (byStatus[e.status] ?? 0) + 1; byRole[e.role] = (byRole[e.role] ?? 0) + 1; });
         const todayRows = S.attendance.filter((a) => ids.has(a.employeeId) && a.date === iso(now));
         return {
-            headcount: staff.filter((e) => e.status !== "SEPARATED").length, byStatus, byRole,
+            headcount: staff.filter((e) => !["SEPARATED", "ARCHIVED"].includes(e.status)).length, byStatus, byRole,
             attendance30: { attendanceRate: sum.attendanceRate, punctualityRate: sum.punctualityRate, absences: sum.absent, lates: sum.late },
             training: { required: required.length, authorised: required.filter(({ e, c }) => ["AUTHORISED", "REFRESHER_DUE"].includes(trainingState(recs.find((r) => r.employeeId === e.id && r.competency === c.key), now))).length, assessed: recs.filter((r) => r.assessedAt).length, passed: recs.filter((r) => r.assessmentPassed).length },
             exitsLast12Months: S.exits.filter((x) => ids.has(x.employeeId) && x.createdAt > now - 365 * DAY_MS).length,
@@ -404,11 +448,15 @@ export const registerPeople = (on: On, ctx: Ctx) => {
                 leavePending: inScope(S.leave, params, match).filter((l) => l.status === "PENDING").length,
                 openCases: inScope(S.cases, params, match).filter((c) => c.status !== "CLOSED" && visibleCase(c, match)).length,
                 exitsOpen: inScope(S.exits, params, match).filter((x) => x.status === "OPEN").map((x) => { const e = emp(x.employeeId); const a = accountability(e); const done = { ...x.clearance, ...autoClearance(a, !e.accessActive) }; return { id: x.id, name: e.name, finalDay: x.finalDay, outstanding: clearanceOutstanding(done, x.waived, true).length }; }),
-                filesIncomplete: staff.filter((e) => e.status !== "SEPARATED" && !fileCompleteness(e.role, e.employmentType, S.documents.filter((d) => d.employeeId === e.id), now).complete).length,
-                contractsEnding: staff.filter((e) => e.endDate && e.status !== "SEPARATED" && e.endDate < now + 60 * DAY_MS).map((e) => ({ employeeId: e.id, name: e.name, endDate: e.endDate! })),
+                filesIncomplete: staff.filter((e) => !["SEPARATED", "ARCHIVED"].includes(e.status) && !fileCompleteness(e.role, e.employmentType, S.documents.filter((d) => d.employeeId === e.id), now).complete).length,
+                contractsEnding: staff.filter((e) => e.endDate && !["SEPARATED", "ARCHIVED"].includes(e.status) && e.endDate < now + 60 * DAY_MS).map((e) => ({ employeeId: e.id, name: e.name, endDate: e.endDate! })),
                 lateToday: todayRows.filter((a) => a.status === "LATE").length,
                 absentToday: todayRows.filter((a) => a.status === "ABSENT").length,
                 backupsMissing: inScope(S.critical, params, match).filter((c) => c.readiness === "NONE").length,
+                attendanceConcerns: working.map((e) => ({ e, c: attendanceConcern(att30.filter((a) => a.employeeId === e.id).map(withReport), { absences: S.settings.absenceAlertCount, lates: S.settings.lateAlertCount }) }))
+                    .filter((x) => x.c.flagged).map(({ e, c }) => ({ employeeId: e.id, name: e.name, unexplained: c.unexplained, lates: c.lates })),
+                watchOpen: isManager(match) ? undefined : inScope(S.watch, params, match).filter((w) => w.status === "OPEN").length,
+                reportedToday: S.reports.filter((r) => ids.has(r.employeeId) && r.date === iso(now)).length,
             },
         };
     });
@@ -419,7 +467,7 @@ export const registerPeople = (on: On, ctx: Ctx) => {
         const status = params.get("status"), role = params.get("role");
         const withSep = params.get("includeSeparated") === "true";
         return inScope(S.employees, params, match)
-            .filter((e) => (withSep || e.status !== "SEPARATED") && (!status || e.status === status) && (!role || e.role === role) && (!q || `${e.name} ${e.staffNo} ${e.phoneNumber} ${e.jobTitle}`.toLowerCase().includes(q)))
+            .filter((e) => (withSep ? params.get("includeArchived") === "true" || e.status !== "ARCHIVED" : !["SEPARATED", "ARCHIVED"].includes(e.status)) && (!status || e.status === status) && (!role || e.role === role) && (!q || `${e.name} ${e.staffNo} ${e.phoneNumber} ${e.jobTitle}`.toLowerCase().includes(q)))
             .map((e) => withSummary(e, match, config));
     });
     on("get", new RegExp(`${P}/employees/([^/]+)$`), ({ match, config }) => {
@@ -431,10 +479,11 @@ export const registerPeople = (on: On, ctx: Ctx) => {
             documents: S.documents.filter((d) => d.employeeId === e.id),
             training: recordsOf(e.id),
             probation: S.probations.find((p) => p.employeeId === e.id) ?? null,
-            attendance: S.attendance.filter((r) => r.employeeId === e.id && r.date >= iso(Date.now() - 30 * DAY_MS)).sort((x, y) => (x.date < y.date ? 1 : -1)),
+            attendance: S.attendance.filter((r) => r.employeeId === e.id && r.date >= iso(Date.now() - 30 * DAY_MS)).map(withReport).sort((x, y) => (x.date < y.date ? 1 : -1)),
             leave: S.leave.filter((l) => l.employeeId === e.id),
             leaveBalance: balanceOf(e),
             reviews: S.reviews.filter((r) => r.employeeId === e.id),
+            kpiPlans: S.kpiPlans.filter((k) => k.employeeId === e.id).sort((a, b) => (a.period < b.period ? 1 : -1)),
             cases: S.cases.filter((c) => c.employeeId === e.id && visibleCase(c, match)),
             movements: S.movements.filter((m) => m.employeeId === e.id),
             exit: S.exits.find((x) => x.employeeId === e.id) ?? null,
@@ -452,6 +501,7 @@ export const registerPeople = (on: On, ctx: Ctx) => {
         if (!b?.startDate) err.startDate = "Choose the start date";
         if (DEVELOPMENTAL_TYPES.includes(b?.employmentType) && !b?.endDate) err.endDate = "Temporary, intern and national service staff need an end date";
         if (DEVELOPMENTAL_TYPES.includes(b?.employmentType) && !b?.supervisorId) err.supervisorId = "Name the supervisor (HR-023)";
+        if (DEVELOPMENTAL_TYPES.includes(b?.employmentType) && !String(b?.objectives ?? "").trim()) err.objectives = "Write the learning and performance objectives for the assignment (HR-023)";
         if (b?.employmentType === "FIXED_TERM" && !b?.endDate) err.endDate = "A fixed-term contract needs an end date";
         if (b?.endDate && b?.startDate && b.endDate <= b.startDate) err.endDate = "The end date must be after the start date";
         if (S.employees.some((e) => e.phoneNumber === b?.phoneNumber && e.status !== "SEPARATED" && e.id !== b?.id)) err.phoneNumber = "Someone on the staff list already has this number";
@@ -468,6 +518,7 @@ export const registerPeople = (on: On, ctx: Ctx) => {
             status: start > Date.now() ? "PRE_START" : "ONBOARDING", startDate: start, endDate: body.endDate ?? null, supervisorId: body.supervisorId ?? null,
             supervisorName: body.supervisorId ? S.employees.find((x) => x.id === body.supervisorId)?.name ?? null : null, shiftStart: body.shiftStart || shiftOf(body.role),
             emergencyContact: body.emergencyContact ?? null, monthlySalary: body.monthlySalary ?? null, allowances: body.allowances ?? null, onboarding: {}, accessActive: false, createdAt: Date.now(),
+            objectives: body.objectives?.trim() || null, endAssessment: null,
         };
         if (body.createAccess) { e.accessActive = true; e.userId = e.userId ?? id("user"); e.onboarding.access = { at: Date.now(), byName: whoFrom(config).name }; }
         S.employees.push(e);
@@ -481,9 +532,19 @@ export const registerPeople = (on: On, ctx: Ctx) => {
         if ("monthlySalary" in (body ?? {}) || "allowances" in (body ?? {})) fail(400, "Change pay with a salary change, so it's approved and recorded.");
         if (isManager(match) && body?.officeId && body.officeId !== e.officeId) fail(400, "Moving someone to another station is a transfer.");
         if (body?.role && body.role !== e.role) fail(400, "Changing role is a promotion or role change, so it goes through Moves.");
+        if (body && "endAssessment" in body) fail(400, "Record the end-of-assignment assessment with its own form.");
         validateEmployee({ ...e, ...body, id: e.id });
         Object.assign(e, body, { supervisorName: body?.supervisorId ? S.employees.find((x) => x.id === body.supervisorId)?.name ?? null : e.supervisorName });
         log(e.id, "Details updated", whoFrom(config).name);
+        return withSummary(e, match, config);
+    });
+    on("post", new RegExp(`${P}/employees/([^/]+)/archive$`), ({ match, config }) => {
+        guardAdmin(match, config, "archive a file");
+        const e = emp(match[2]);
+        const x = S.exits.find((y) => y.employeeId === e.id && y.status === "CLOSED");
+        if (e.status !== "SEPARATED" || !x) return fail(400, "Only a leaver whose exit is closed can be archived");
+        e.status = "ARCHIVED";
+        log(e.id, `File archived; keep until ${iso(addMonths(x.finalDay, 12 * S.settings.recordRetentionYears))}`, whoFrom(config).name);
         return withSummary(e, match, config);
     });
     on("post", new RegExp(`${P}/employees/([^/]+)/salary$`), ({ body, match, config }) => {
@@ -590,6 +651,53 @@ export const registerPeople = (on: On, ctx: Ctx) => {
         S.sessions.unshift(s);
         return s;
     });
+    on("get", new RegExp(`${P}/training/needs$`), ({ params, match }) => {
+        const now = Date.now();
+        const staff = inScope(S.employees, params, match).filter((e) => WORKING_STATUSES.includes(e.status) && e.role !== "ADMIN");
+        const offices = [...new Set(staff.map((e) => e.officeId))];
+        const out: TrainingNeed[] = [];
+        for (const officeId of offices) {
+            const here = staff.filter((e) => e.officeId === officeId);
+            const ids = new Set(here.map((e) => e.id));
+            const users = new Set(here.map((e) => e.userId).filter(Boolean));
+            for (const c of COMPETENCIES) {
+                const need = here.filter((e) => c.roles.includes(e.role));
+                if (!need.length) continue;
+                const recs = S.training.filter((r) => ids.has(r.employeeId) && r.competency === c.key);
+                const st = need.map((e) => trainingState(recs.find((r) => r.employeeId === e.id), now));
+                const signals: TrainingNeedSignal[] = [];
+                if (c.key === "safe_riding") {
+                    const acc = fleetState.incidents.filter((i: any) => users.has(i.riderId) && i.at > now - 90 * DAY_MS).length;
+                    const obs = fleetState.observations.filter((o) => users.has(o.riderId) && o.at > now - 90 * DAY_MS).length;
+                    if (acc) signals.push({ source: "INCIDENTS", count: acc, text: `${acc} fleet incident${acc === 1 ? "" : "s"} in 90 days` });
+                    if (obs) signals.push({ source: "INCIDENTS", count: obs, text: `${obs} risky-riding record${obs === 1 ? "" : "s"} in 90 days` });
+                }
+                const weak = S.reviews.filter((r) => ids.has(r.employeeId) && r.status === "FINAL" && r.createdAt > now - 200 * DAY_MS).filter((r) => {
+                    const card = scorecardFor(r.role, S.settings.scorecards);
+                    return card?.dimensions.some((d) => DIMENSION_SKILL[d.key] === c.key && (r.scores.find((x) => x.key === d.key)?.score ?? d.weight) < d.weight * 0.7);
+                }).length;
+                if (weak) signals.push({ source: "REVIEWS", count: weak, text: `${weak} review${weak === 1 ? "" : "s"} scored low on this` });
+                if (["cash_collection", "counter_cash"].includes(c.key)) {
+                    const flags = S.reviews.filter((r) => ids.has(r.employeeId) && r.integrityFlag && /short/i.test(r.integrityFlag)).length;
+                    if (flags) signals.push({ source: "CASH", count: flags, text: `${flags} cash shortage${flags === 1 ? "" : "s"} flagged` });
+                }
+                const failed = recs.filter((r) => r.assessedAt && r.assessmentPassed === false && r.assessedAt > now - 90 * DAY_MS).length;
+                const assessed = recs.filter((r) => r.assessedAt);
+                const signedOff = recs.filter((r) => r.authorizedAt);
+                const issuesAfter = c.key === "safe_riding" ? signedOff.reduce((t, r) => { const u = emp(r.employeeId).userId; return t + fleetState.incidents.filter((i: any) => i.riderId === u && i.at > r.authorizedAt!).length; }, 0) : 0;
+                out.push({
+                    competency: c.key, officeId, officeName: officeName(officeId), needed: need.length,
+                    notSignedOff: st.filter((x) => !["AUTHORISED", "REFRESHER_DUE"].includes(x)).length,
+                    refresherDue: st.filter((x) => x === "REFRESHER_DUE" || x === "LAPSED").length,
+                    failedAssessments: failed, signals,
+                    plannedSessions: S.sessions.filter((s) => s.competency === c.key && s.date > now && (!s.officeId || s.officeId === officeId)).length,
+                    firstTimePassRate: assessed.length ? assessed.filter((r) => r.assessmentPassed).length / assessed.length : null,
+                    issuesAfterSignOff: issuesAfter,
+                });
+            }
+        }
+        return out;
+    });
     on("post", new RegExp(`${P}/training/sessions/([^/]+)/attendance$`), ({ body, match, config }) => {
         const s = S.sessions.find((x) => x.id === match[2]) ?? fail(404, "Session not found");
         if (s.date > Date.now() + 36e5) fail(400, "Record attendance on or after the session day");
@@ -612,11 +720,33 @@ export const registerPeople = (on: On, ctx: Ctx) => {
         return S.probations.map((p) => ({ p, e: emp(p.employeeId) })).filter(({ e }) => !o || e.officeId === o)
             .map(({ p, e }) => ({ ...p, employeeName: e.name, officeName: officeName(e.officeId), role: e.role }));
     });
+    on("put", new RegExp(`${P}/employees/([^/]+)/probation/targets$`), ({ body, match, config }) => {
+        const e = emp(match[2], match);
+        const p = S.probations.find((x) => x.employeeId === e.id) ?? fail(404, "No probation for this person");
+        if (p.decision && p.decision !== "EXTEND") fail(400, "Probation is already decided");
+        const err: Record<string, string> = {};
+        if (!String(body?.phase1Targets ?? "").trim()) err.phase1Targets = "Write what they should be able to do by the end of week 4";
+        if (!String(body?.phase2Targets ?? "").trim()) err.phase2Targets = "Write the independent-work targets for months 2–3";
+        if (Object.keys(err).length) fail(400, "Check the highlighted fields", err);
+        const changed = p.phase1Targets || p.phase2Targets;
+        p.phase1Targets = body.phase1Targets.trim(); p.phase2Targets = body.phase2Targets.trim(); p.targetsUpdatedAt = Date.now(); p.targetsByName = whoFrom(config).name;
+        log(e.id, changed ? "Probation targets changed" : "Probation targets set", whoFrom(config).name);
+        return p;
+    });
+    on("post", new RegExp(`${P}/employees/([^/]+)/end-assessment$`), ({ body, match, config }) => {
+        const e = emp(match[2], match);
+        if (!DEVELOPMENTAL_TYPES.includes(e.employmentType)) fail(400, "End-of-assignment assessments are for temporary, intern and national service staff");
+        problems(endAssessmentProblems(body ?? {}, e.objectives));
+        e.endAssessment = { outcome: body.outcome, objectivesMet: body.objectivesMet, note: body.note.trim(), at: Date.now(), byName: whoFrom(config).name };
+        log(e.id, `End-of-assignment assessment: ${END_ASSESSMENT_LABEL[e.endAssessment.outcome].toLowerCase()}`, whoFrom(config).name);
+        return withSummary(e, match, config);
+    });
     on("post", new RegExp(`${P}/employees/([^/]+)/probation/check-ins$`), ({ body, match, config }) => {
         const e = emp(match[2], match);
         const p = S.probations.find((x) => x.employeeId === e.id) ?? fail(404, "No probation for this person");
         if (p.decision && p.decision !== "EXTEND") fail(400, "Probation is already decided");
         if (!PROBATION_CHECKPOINTS.some((c) => c.key === body?.key)) fail(400, "Unknown check-in");
+        const tp = probationTargetProblem(p, body.key); if (tp) fail(400, tp);
         if (!body?.notes?.trim()) fail(400, "Check the highlighted fields", { notes: "Write what you observed and agreed" });
         const concerns = Object.entries(body.ratings ?? {}).filter(([, v]) => v === "CONCERN").map(([k]) => k);
         if (concerns.length && !/coach|plan|support|train|action/i.test(body.notes)) fail(400, "Check the highlighted fields", { notes: `You marked a concern (${concerns.join(", ")}): write the coaching or action agreed` });
@@ -641,6 +771,7 @@ export const registerPeople = (on: On, ctx: Ctx) => {
         }
         p.decisionNote = body.note;
         log(e.id, `Probation: ${decision === "EXTEND" ? "extended" : String(decision).toLowerCase()} — ${body.note}`, whoFrom(config).name);
+        if (decision === "EXTEND" || decision === "SEPARATE") watchIf(e, "PROBATION", `${decision === "EXTEND" ? "Extended" : "Separation"}: ${body.note}`, whoFrom(config).name);
         return p;
     });
 
@@ -652,7 +783,7 @@ export const registerPeople = (on: On, ctx: Ctx) => {
             const row = S.attendance.find((a) => a.employeeId === e.id && a.date === date);
             const shift = e.shiftStart ?? S.settings.defaultShiftStart;
             const base = row ?? { id: `att-${e.id}-${date}`, employeeId: e.id, date, shiftStart: shift, status: leaveOn(e.id, date) ? "ON_LEAVE" : date < today || Date.now() > at(date, shift, S.settings.lateGraceMinutes) ? "ABSENT" : "OFF" } as AttendanceRow;
-            return { ...base, status: leaveOn(e.id, date) ? "ON_LEAVE" : base.status, employeeName: e.name, role: e.role };
+            return { ...base, status: leaveOn(e.id, date) ? "ON_LEAVE" : base.status, reported: reportOf(e.id, date), employeeName: e.name, role: e.role };
         });
     });
     on("get", new RegExp(`${P}/attendance/range$`), ({ params, match }) => {
@@ -746,8 +877,10 @@ export const registerPeople = (on: On, ctx: Ctx) => {
         if (!/^\d{4}-(Q[1-4]|\d{2})$/.test(String(body?.period ?? ""))) fail(400, "Choose a period like 2026-Q4 or 2026-11");
         if (S.reviews.some((r) => r.employeeId === e.id && r.period === body.period)) fail(409, `${e.name} already has a review for ${body.period}`);
         const card = scorecardFor(e.role, S.settings.scorecards) ?? fail(400, `There's no scorecard for ${e.role.toLowerCase()}s yet; add one under Rules`);
+        const plan = S.kpiPlans.find((k) => k.employeeId === e.id && k.period === body.period);
+        problems(reviewStartProblems(!!plan, body.noPlanReason));
         const sug = suggest(e, body.period);
-        const r: Review = { id: id("rev"), employeeId: e.id, employeeName: e.name, role: e.role, officeId: e.officeId, period: body.period, scorecardVersion: card.version, scores: card.dimensions.map((d) => ({ key: d.key, score: sug[d.key]?.points ?? null, suggested: sug[d.key]?.points ?? null, evidence: sug[d.key]?.evidence ?? "" })), status: "DRAFT", reviewerName: whoFrom(config).name, createdAt: Date.now() };
+        const r: Review = { id: id("rev"), employeeId: e.id, employeeName: e.name, role: e.role, officeId: e.officeId, period: body.period, scorecardVersion: card.version, scores: card.dimensions.map((d) => ({ key: d.key, score: sug[d.key]?.points ?? null, suggested: sug[d.key]?.points ?? null, evidence: sug[d.key]?.evidence ?? "" })), status: "DRAFT", reviewerName: whoFrom(config).name, createdAt: Date.now(), kpiPlanId: plan?.id ?? null, noPlanReason: plan ? null : String(body.noPlanReason).trim() };
         const openDisc = S.cases.find((c) => c.employeeId === e.id && c.kind === "DISCIPLINARY" && c.status !== "CLOSED");
         if (openDisc) r.integrityFlag = `Open disciplinary case ${openDisc.ref}`;
         S.reviews.unshift(r);
@@ -765,17 +898,52 @@ export const registerPeople = (on: On, ctx: Ctx) => {
             if (!r.actions?.trim()) fail(400, "Agree the development or corrective actions");
             r.finalisedAt = Date.now();
             log(r.employeeId, `Review ${r.period} final: ${reviewTotal(card, r.scores).total}/100`, whoFrom(config).name);
+            if (reviewTotal(card, r.scores).total < 70) watchIf(emp(r.employeeId), "LOW_REVIEW", `${r.period}: ${reviewTotal(card, r.scores).total}/100`, whoFrom(config).name);
         }
         r.status = body.status ?? r.status;
         return r;
     });
-    on("get", new RegExp(`${P}/recognitions$`), ({ params, match }) => inScope(S.recognitions, params, match));
+    // KPI plans (HR-015 step 1)
+    on("get", new RegExp(`${P}/kpi-plans$`), ({ params, match }) => inScope(S.kpiPlans, params, match).filter((k) => (!params.get("period") || k.period === params.get("period")) && (!params.get("employeeId") || k.employeeId === params.get("employeeId"))));
+    on("post", new RegExp(`${P}/kpi-plans$`), ({ body, match, config }) => {
+        const e = emp(body?.employeeId, match);
+        const card = scorecardFor(e.role, S.settings.scorecards) ?? fail(400, "There's no scorecard for this role yet");
+        const targets = (body.targets ?? []) as { key: string; target: string }[];
+        problems(kpiPlanProblems(card, { period: String(body.period ?? ""), targets }));
+        const old = S.kpiPlans.find((k) => k.employeeId === e.id && k.period === body.period);
+        if (old && S.reviews.some((r) => r.employeeId === e.id && r.period === body.period)) fail(400, "The review for this period has started; the KPIs can't change now");
+        const plan: KpiPlan = { id: old?.id ?? id("kpi"), employeeId: e.id, employeeName: e.name, officeId: e.officeId, role: e.role, period: body.period, scorecardVersion: card.version, targets: card.dimensions.map((d) => ({ key: d.key, target: targets.find((t) => t.key === d.key)!.target.trim() })), note: body.note ?? null, agreedAt: Date.now(), agreedByName: whoFrom(config).name, acknowledgedAt: null };
+        S.kpiPlans = S.kpiPlans.filter((k) => k.id !== plan.id).concat(plan);
+        log(e.id, `KPIs ${old ? "changed" : "agreed"} for ${plan.period}`, whoFrom(config).name);
+        return plan;
+    });
+    // Retaliation watch (HR-024 step 7): HQ only
+    on("get", new RegExp(`${P}/retaliation-watch$`), ({ params, match, config }) => { guardAdmin(match, config, "see the retaliation watch"); return inScope(S.watch, params, match).filter((w) => !params.get("status") || w.status === params.get("status")); });
+    on("post", new RegExp(`${P}/retaliation-watch/([^/]+)$`), ({ body, match, config }) => {
+        guardAdmin(match, config, "review a fairness check");
+        const w = S.watch.find((x) => x.id === match[2]) ?? fail(404, "Not found");
+        if (!["CLEARED", "CONCERN"].includes(body?.status)) fail(400, "Choose fair or a concern");
+        if (!String(body?.note ?? "").trim()) fail(400, "Check the highlighted fields", { note: "Say what you checked (evidence, timing, who raised it)" });
+        Object.assign(w, { status: body.status, reviewNote: body.note.trim(), reviewedByName: whoFrom(config).name, reviewedAt: Date.now() });
+        log(w.employeeId, `Fairness check on "${WATCHED_ACTION_LABEL[w.action].toLowerCase()}": ${body.status === "CLEARED" ? "fair" : "concern raised"}`, whoFrom(config).name);
+        return w;
+    });
+    /** HR-019 step 7: what happened after a reward, so incentives that encourage shortcuts are noticed. */
+    on("get", new RegExp(`${P}/recognitions$`), ({ params, match }) => inScope(S.recognitions, params, match).map((x) => {
+        const e = S.employees.find((y) => y.id === x.employeeId);
+        const laterIssues = [
+            ...S.cases.filter((c) => c.employeeId === x.employeeId && c.kind === "DISCIPLINARY" && c.openedAt > x.at).map((c) => `disciplinary case ${c.ref}`),
+            ...(e?.userId ? fleetState.incidents.filter((i: any) => i.riderId === e.userId && i.at > x.at).map((i: any) => String(i.type ?? "incident").toLowerCase().replace(/_/g, " ")) : []),
+            ...(e?.userId ? [fleetState.observations.filter((o) => o.riderId === e.userId && o.at > x.at).length].filter((n) => n > 0).map((n) => `${n} risky-riding record${n === 1 ? "" : "s"}`) : []),
+        ];
+        return { ...x, laterIssues };
+    }));
     on("post", new RegExp(`${P}/recognitions$`), ({ body, match, config }) => {
         const e = emp(body?.employeeId, match);
         const r = body.reviewId ? S.reviews.find((x) => x.id === body.reviewId) : S.reviews.filter((x) => x.employeeId === e.id && x.status === "FINAL").sort((a, b) => b.createdAt - a.createdAt)[0];
         if (!r || r.status !== "FINAL") fail(400, "Recognition is based on a final review: finish one first");
         const card = S.settings.scorecards.find((c) => c.role === r!.role)!;
-        problems(recognitionProblems({ total: reviewTotal(card, r!.scores).total, minScore: S.settings.recognitionMinScore, integrityFlag: r!.integrityFlag, openCases: S.cases.filter((c) => c.employeeId === e.id) }));
+        problems(recognitionProblems({ total: reviewTotal(card, r!.scores).total, minScore: S.settings.recognitionMinScore, integrityFlag: r!.integrityFlag, openCases: S.cases.filter((c) => c.employeeId === e.id), card, scores: r!.scores }));
         if (body.amount && isManager(match)) fail(403, "Cash rewards are approved by HQ; recognise without an amount or ask HQ.");
         if (!String(body?.reason ?? "").trim()) fail(400, "Say what result or behaviour is being recognised");
         const rec = { id: id("rec"), employeeId: e.id, employeeName: e.name, officeId: e.officeId, title: body.title || "Recognition", reason: body.reason, amount: body.amount ?? null, at: Date.now(), byName: whoFrom(config).name };
@@ -804,6 +972,7 @@ export const registerPeople = (on: On, ctx: Ctx) => {
         } else fail(400, "Unknown case type");
         S.cases.unshift(c);
         log(e.id, `${c.kind === "PIP" ? "Performance plan" : c.kind === "DISCIPLINARY" ? "Disciplinary case" : "Concern"} ${ref} opened`, who);
+        if (c.kind !== "GRIEVANCE") watchIf(e, c.kind, `${ref}: ${c.summary}`, who);
         return c;
     });
     on("post", new RegExp(`${P}/cases/([^/]+)/notes$`), ({ body, match, config }) => {
@@ -843,7 +1012,15 @@ export const registerPeople = (on: On, ctx: Ctx) => {
             c.appealBy = Date.now() + (Number(body.appealDays) || 7) * DAY_MS;
             log(e.id, `${c.ref} decided: ${OUTCOME_LABEL[body.outcome as keyof typeof OUTCOME_LABEL]}`, who.name);
         } else if (c.kind === "PIP") {
-            if (c.checkpoints?.some((k) => !k.result)) fail(400, "Record every checkpoint before closing the plan");
+            problems(pipCloseProblems(c, body.pipOutcome, body.decision, { newCheckpoint: body.newCheckpoint, now: Date.now() }));
+            c.pipOutcome = body.pipOutcome;
+            if (body.pipOutcome === "EXTENDED") {
+                c.checkpoints = [...(c.checkpoints ?? []), { dueOn: Number(body.newCheckpoint.dueOn), target: body.newCheckpoint.target, result: null }];
+                c.notes.push({ at: Date.now(), byName: who.name, kind: "DECISION", text: `Extended: ${body.decision}` });
+                log(c.employeeId, `${c.ref} extended to ${new Date(Number(body.newCheckpoint.dueOn)).toDateString()}`, who.name);
+                return c;
+            }
+            log(c.employeeId, `${c.ref} closed: ${PIP_OUTCOME_LABEL[body.pipOutcome as keyof typeof PIP_OUTCOME_LABEL].toLowerCase()}`, who.name);
         }
         if (c.kind === "GRIEVANCE" && c.routedTo === "HQ" && (isManager(match) || !who.isAdmin)) fail(403, "This concern is decided by HQ");
         if (ADMIN_ONLY_OUTCOMES.includes(body.outcome) && isManager(match)) fail(403, "Needs HQ");
@@ -880,6 +1057,7 @@ export const registerPeople = (on: On, ctx: Ctx) => {
         if (body.kind !== "TRANSFER" && m.toRole === m.fromRole && !m.newJobTitle) fail(400, "Choose the new role or title");
         S.movements.unshift(m);
         log(e.id, `${m.kind.toLowerCase()} proposed: ${m.fromOfficeName} ${m.fromRole.toLowerCase()} → ${m.toOfficeName} ${m.toRole.toLowerCase()}`, m.proposedByName);
+        if (m.kind === "TRANSFER") watchIf(e, "TRANSFER", `${m.fromOfficeName} → ${m.toOfficeName}: ${m.reason}`, m.proposedByName ?? "");
         return moveOut(m);
     });
     on("post", new RegExp(`${P}/movements/([^/]+)/decision$`), ({ body, match, config }) => {
@@ -922,6 +1100,17 @@ export const registerPeople = (on: On, ctx: Ctx) => {
         if (mv.kind === "PROMOTION" && mv.newSalary != null) { S.salary.push({ id: id("sal"), employeeId: e.id, at: Date.now(), effectiveOn: mv.effectiveOn, from: e.monthlySalary ?? null, to: mv.newSalary, reason: `Promotion to ${mv.newJobTitle ?? mv.toRole}`, approvedByName: mv.approvedByName ?? undefined }); e.monthlySalary = mv.newSalary; }
         mv.clearance.access = true; mv.handoverNote = body.handoverNote; mv.status = "COMPLETED"; mv.completedAt = Date.now(); mv.reviewOn = mv.kind === "PROMOTION" ? addMonths(Date.now(), 3) : mv.endsOn ?? null;
         log(e.id, `${mv.kind.toLowerCase()} completed: now ${e.jobTitle} at ${e.officeName}; ParcelFlow access updated`, whoFrom(config).name);
+        // HR-026 step 5: an acting appointment by a named backup is a real test of the backup.
+        if (mv.kind === "ACTING") S.critical.filter((c) => c.backupId === e.id).forEach((c) => { c.lastTestedAt = Date.now(); c.lastTest = { result: "READY", note: `Acting ${mv.newJobTitle ?? mv.toRole.toLowerCase()} from ${iso(mv.effectiveOn)}${mv.endsOn ? ` to ${iso(mv.endsOn)}` : ""}. Confirm the result after the review.`, byName: whoFrom(config).name, movementId: mv.id }; });
+        return moveOut(mv);
+    });
+    on("post", new RegExp(`${P}/movements/([^/]+)/orientation$`), ({ body, match, config }) => {
+        const mv = S.movements.find((x) => x.id === match[2]) ?? fail(404, "Not found");
+        emp(mv.employeeId, match);
+        if (mv.status !== "COMPLETED") fail(400, "Orientation is recorded once the move is complete");
+        if (!String(body?.note ?? "").trim()) fail(400, "Check the highlighted fields", { note: "Say what was covered: team, routes, local procedures, keys and access" });
+        mv.orientation = { at: Date.now(), byName: whoFrom(config).name, note: body.note.trim() };
+        log(mv.employeeId, `Orientation at ${mv.toOfficeName ?? officeName(mv.toOfficeId)} done`, whoFrom(config).name);
         return moveOut(mv);
     });
 
@@ -940,6 +1129,7 @@ export const registerPeople = (on: On, ctx: Ctx) => {
         // Taken off future schedules and new assignments (HR-025 step 4): the leave they had booked after the final day is cancelled.
         S.leave.filter((l) => l.employeeId === e.id && l.status !== "TAKEN" && l.from > iso(x.finalDay)).forEach((l) => { l.status = "CANCELLED"; l.decisionNote = "Leaving before these dates"; });
         log(e.id, `Exit started: ${x.type.toLowerCase().replace(/_/g, " ")}, final day ${iso(x.finalDay)}`, whoFrom(config).name);
+        if (!["RESIGNATION", "END_OF_ASSIGNMENT", "RETIREMENT", "DEATH"].includes(x.type)) watchIf(e, "EXIT", `${x.type.toLowerCase().replace(/_/g, " ")}: ${x.reason ?? ""}`, whoFrom(config).name);
         return exitOut(x);
     });
     on("post", new RegExp(`${P}/exits/([^/]+)/clearance$`), ({ body, match, config }) => {
@@ -971,6 +1161,7 @@ export const registerPeople = (on: On, ctx: Ctx) => {
         const left = clearanceOutstanding(out.clearance, x.waived, true);
         if (left.length) fail(400, `Not cleared yet: ${left.map((i) => i.label.toLowerCase()).join("; ")}.${accountabilityText(out.accountability).length ? ` ${accountabilityText(out.accountability).join("; ")}.` : ""} "Separation does not cancel unresolved accountability."`);
         if (x.finalDay > Date.now() + DAY_MS) fail(400, "Close the exit after the final working day");
+        if (DEVELOPMENTAL_TYPES.includes(e.employmentType) && !e.endAssessment) fail(400, "Record the end-of-assignment assessment first (HR-023 step 7).");
         x.accountability = out.accountability; x.clearance = out.clearance; x.status = "CLOSED"; x.closedAt = Date.now(); x.closedByName = whoFrom(config).name;
         e.status = "SEPARATED"; e.accessActive = false;
         log(e.id, "Separated; record kept", x.closedByName);
@@ -993,15 +1184,44 @@ export const registerPeople = (on: On, ctx: Ctx) => {
     };
     on("post", new RegExp(`${P}/critical-roles$`), saveCrit);
     on("put", new RegExp(`${P}/critical-roles/([^/]+)$`), (x) => saveCrit({ ...x, body: { ...x.body, id: x.match[2] } }));
+    on("post", new RegExp(`${P}/critical-roles/([^/]+)/test$`), ({ body, match, config }) => {
+        const c = inScope(S.critical, new URLSearchParams(), match).find((x) => x.id === match[2]) ?? fail(404, "Not found");
+        if (!c.backupId) fail(400, "Name a backup first");
+        if (!["READY", "NEEDS_WORK"].includes(body?.result)) fail(400, "Say how the test went");
+        if (!String(body?.note ?? "").trim()) fail(400, "Check the highlighted fields", { note: "Say what they covered and how it went" });
+        c.lastTestedAt = Number(body.at) || Date.now();
+        c.lastTest = { result: body.result, note: body.note.trim(), byName: whoFrom(config).name, movementId: body.movementId ?? null };
+        log(c.backupId!, `Backup test for ${c.title}: ${body.result === "READY" ? "ready" : "needs more work"}`, whoFrom(config).name);
+        return c;
+    });
     on("post", new RegExp(`${P}/critical-roles/([^/]+)/review$`), ({ match }) => { const c = S.critical.find((x) => x.id === match[2]) ?? fail(404, "Not found"); c.lastReviewedAt = Date.now(); refreshCritical(); return c; });
 
     // ── Payroll input ───────────────────────────────────────────
+    on("post", new RegExp(`${P}/payroll-adjustments$`), ({ body, match, config }) => {
+        guardAdmin(match, config, "record pay adjustments");
+        const e = emp(body?.employeeId);
+        const { errors } = payAdjustmentProblems(body ?? {}, e.monthlySalary);
+        if (Object.keys(errors).length) fail(400, "Check the highlighted fields", errors);
+        const a: PayAdjustment = { id: id("adj"), employeeId: e.id, month: body.month, kind: body.kind, amount: Number(body.amount), hours: body.kind === "OVERTIME" ? Number(body.hours) : null, reason: body.reason.trim(), evidenceUrl: body.evidenceUrl ?? null, approvedByName: whoFrom(config).name, at: Date.now() };
+        S.payAdjustments.push(a);
+        log(e.id, `${PAY_ADJUSTMENT_LABEL[a.kind]} for ${a.month}: GHS ${a.amount.toFixed(2)} (${a.reason})`, a.approvedByName);
+        return a;
+    });
+    on("delete", new RegExp(`${P}/payroll-adjustments/([^/]+)$`), ({ match, config }) => {
+        guardAdmin(match, config, "remove pay adjustments");
+        const a = S.payAdjustments.find((x) => x.id === match[2]) ?? fail(404, "Not found");
+        S.payAdjustments = S.payAdjustments.filter((x) => x.id !== a.id);
+        log(a.employeeId, `${PAY_ADJUSTMENT_LABEL[a.kind]} for ${a.month} removed`, whoFrom(config).name);
+        return { ok: true };
+    });
     on("get", new RegExp(`${P}/payroll-input$`), ({ params, match, config }) => {
         guardAdmin(match, config, "see payroll input");
         const month = params.get("month") ?? today.slice(0, 7);
         const from = `${month}-01`, to = iso(addMonths(new Date(`${from}T00:00:00`).getTime(), 1) - DAY_MS);
         const mStart = new Date(`${from}T00:00:00`).getTime(), mEnd = new Date(`${to}T23:59:59`).getTime();
-        return inScope(S.employees, params, match).filter((e) => e.startDate <= mEnd && (e.status !== "SEPARATED" || (S.exits.find((x) => x.employeeId === e.id)?.finalDay ?? 0) >= mStart)).map((e): PayrollInputRow => {
+        return inScope(S.employees, params, match).filter((e) => e.startDate <= mEnd && (!["SEPARATED", "ARCHIVED"].includes(e.status) || (S.exits.find((x) => x.employeeId === e.id)?.finalDay ?? 0) >= mStart)).map((e): PayrollInputRow => {
+            const adjustments = S.payAdjustments.filter((a) => a.employeeId === e.id && a.month === month);
+            const sumOf = (k: PayAdjustment["kind"]) => adjustments.filter((a) => a.kind === k).reduce((t, a) => t + a.amount, 0);
             const att = S.attendance.filter((a) => a.employeeId === e.id && a.date >= from && a.date <= to);
             const sum = attendanceSummary(att);
             const unpaid = S.leave.filter((l) => l.employeeId === e.id && l.type === "UNPAID" && ["APPROVED", "TAKEN"].includes(l.status) && overlaps(l, { from, to })).reduce((t, l) => t + l.days, 0);
@@ -1011,11 +1231,11 @@ export const registerPeople = (on: On, ctx: Ctx) => {
                 e.startDate >= mStart ? "New hire this month: check the first pay is pro-rated" : null,
                 ex && ex.finalDay <= mEnd ? `Leaving ${iso(ex.finalDay)}: final pay only; remove from next month` : null,
                 e.status === "SUSPENDED" ? "Suspended: check pay status with HR" : null,
-                !e.accessActive && e.status !== "SEPARATED" && e.status !== "PRE_START" && e.status !== "ONBOARDING" ? "No ParcelFlow access but on payroll: confirm still employed" : null,
+                !e.accessActive && !["SEPARATED", "ARCHIVED"].includes(e.status) && e.status !== "PRE_START" && e.status !== "ONBOARDING" ? "No ParcelFlow access but on payroll: confirm still employed" : null,
                 sum.absent >= 3 ? `${sum.absent} unexplained absences: confirm before paying` : null,
                 S.recognitions.some((r) => r.employeeId === e.id && r.amount && r.at >= mStart && r.at <= mEnd) ? "Recognition reward to pay" : null,
             ].filter((x): x is string => !!x);
-            return { employeeId: e.id, staffNo: e.staffNo, name: e.name, officeName: officeName(e.officeId), status: e.status, monthlySalary: e.monthlySalary ?? null, allowances: e.allowances ?? null, daysExpected: sum.expected, daysWorked: sum.present, unpaidLeaveDays: unpaid, absences: sum.absent, changes, flags };
+            return { employeeId: e.id, staffNo: e.staffNo, name: e.name, officeName: officeName(e.officeId), status: e.status, monthlySalary: e.monthlySalary ?? null, allowances: e.allowances ?? null, daysExpected: sum.expected, daysWorked: sum.present, unpaidLeaveDays: unpaid, absences: sum.absent, changes, flags: e.monthlySalary && sumOf("DEDUCTION") > e.monthlySalary / 3 ? [...flags, "Deductions over a third of salary: confirm with the employee"] : flags, adjustments, overtime: sumOf("OVERTIME"), variablePay: sumOf("VARIABLE"), deductions: sumOf("DEDUCTION") };
         });
     });
 
@@ -1026,7 +1246,9 @@ export const registerPeople = (on: On, ctx: Ctx) => {
         const e = me(config);
         return {
             employee: { ...withSummary(e), monthlySalary: e.monthlySalary, allowances: e.allowances },
-            training: recordsOf(e.id), attendance: S.attendance.filter((a) => a.employeeId === e.id && a.date >= iso(Date.now() - 14 * DAY_MS)).sort((x, y) => (x.date < y.date ? 1 : -1)),
+            training: recordsOf(e.id), attendance: S.attendance.filter((a) => a.employeeId === e.id && a.date >= iso(Date.now() - 14 * DAY_MS)).map(withReport).sort((x, y) => (x.date < y.date ? 1 : -1)),
+            reports: S.reports.filter((r) => r.employeeId === e.id && r.date >= today),
+            kpiPlans: S.kpiPlans.filter((k) => k.employeeId === e.id).sort((a, b) => (a.period < b.period ? 1 : -1)),
             leave: S.leave.filter((l) => l.employeeId === e.id), leaveBalance: balanceOf(e),
             reviews: S.reviews.filter((r) => r.employeeId === e.id && r.status !== "DRAFT"),
             concerns: S.cases.filter((c) => c.employeeId === e.id && (c.kind === "GRIEVANCE" || c.kind === "DISCIPLINARY" || c.kind === "PIP")).map((c) => (c.kind === "GRIEVANCE" ? c : { ...c, notes: c.notes.filter((n) => n.kind !== "NOTE") })),
@@ -1056,10 +1278,34 @@ export const registerPeople = (on: On, ctx: Ctx) => {
         c.notes.push({ at: Date.now(), byName: me(config).name, kind: "RESPONSE", text: body.response });
         return c;
     });
+    on("post", new RegExp(`${ME}/kpi-plans/([^/]+)/acknowledge$`), ({ body, match, config }) => {
+        const k = S.kpiPlans.find((x) => x.id === match[2] && x.employeeId === me(config).id) ?? fail(404, "Not found");
+        k.acknowledgedAt = Date.now(); k.employeeNote = String(body?.note ?? "").trim() || null;
+        log(k.employeeId, `Read and acknowledged the KPIs for ${k.period}`, me(config).name);
+        return k;
+    });
     on("post", new RegExp(`${ME}/reviews/([^/]+)/comment$`), ({ body, match, config }) => {
         const r = S.reviews.find((x) => x.id === match[2] && x.employeeId === me(config).id) ?? fail(404, "Not found");
         r.employeeComment = String(body?.comment ?? "").trim() || null;
         return r;
+    });
+    on("post", new RegExp(`${ME}/attendance/report$`), ({ body, config }) => {
+        const e = me(config);
+        const b = { date: String(body?.date ?? today), kind: String(body?.kind ?? ""), reason: String(body?.reason ?? ""), expectedAt: body?.expectedAt ?? null };
+        problems(attendanceReportProblems(b, today));
+        if (leaveOn(e.id, b.date)) fail(400, "You're on approved leave that day");
+        const row = S.attendance.find((a) => a.employeeId === e.id && a.date === b.date);
+        if (row?.clockInAt) fail(400, "You've already clocked in that day");
+        S.reports = S.reports.filter((r) => !(r.employeeId === e.id && r.date === b.date));
+        const r = { id: id("rep"), employeeId: e.id, date: b.date, kind: b.kind as "LATE" | "ABSENT", reason: b.reason.trim(), expectedAt: b.kind === "LATE" ? b.expectedAt : null, at: Date.now() };
+        S.reports.push(r);
+        log(e.id, `Reported ${r.kind === "LATE" ? `late (expects ${r.expectedAt})` : "absent"} for ${b.date}: ${r.reason}`, e.name);
+        return r;
+    });
+    on("delete", new RegExp(`${ME}/attendance/report/(\\d{4}-\\d{2}-\\d{2})$`), ({ match, config }) => {
+        const e = me(config);
+        S.reports = S.reports.filter((r) => !(r.employeeId === e.id && r.date === match[2]));
+        return { ok: true };
     });
     on("post", new RegExp(`${ME}/clock-(in|out)$`), ({ match, config }) => {
         const e = me(config);

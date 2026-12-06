@@ -7,7 +7,7 @@ import { Search, UserPlus } from "lucide-react";
 import { useToast } from "../../components/ui/toast";
 import peopleService, { type CriticalRole, type EmployeeInput } from "../../services/peopleService";
 import {
-    DEVELOPMENTAL_TYPES, EMPLOYEE_STATUS_LABEL, EMPLOYMENT_TYPE_LABEL, ROLE_LABEL, type EmployeeStatus, type EmploymentType, type StaffRole,
+    DEVELOPMENTAL_TYPES, EMPLOYEE_STATUS_LABEL, backupTestDue, EMPLOYMENT_TYPE_LABEL, ROLE_LABEL, type EmployeeStatus, type EmploymentType, type StaffRole,
 } from "../../utils/peopleRules";
 import { Btn, Card, Check, Empty, ErrorNote, Field, Input, Loading, Modal, Pill, Select, Table, TextArea, day, fromDateInput, money, toDateInput, useLoad, useSubmit, type Tone } from "../Fleet/fleetUi";
 import { usePeople } from "./PeopleHub";
@@ -71,28 +71,57 @@ const Succession = ({ highlight }: { highlight: boolean }) => {
     const { showToast } = useToast();
     const list = useLoad(() => peopleService.listCriticalRoles({ officeId }), [officeId]);
     const [edit, setEdit] = useState<Partial<CriticalRole> | null>(null);
+    const [testing, setTesting] = useState<CriticalRole | null>(null);
     return (
         <Card title="Critical roles and backups" className={highlight ? "ring-2 ring-[#ea690c]" : ""} actions={<Btn small kind="outline" onClick={() => setEdit({})}>Add a critical role</Btn>}>
-            <p className="border-b px-4 py-2 text-xs text-[#6b7280]">HR-026: every role the station can't run without (branch manager, cash-up, dispatch) needs a named backup. A backup is “ready” only when they're signed off on every controlled skill of that role. Review at least every 6 months.</p>
+            <p className="border-b px-4 py-2 text-xs text-[#6b7280]">HR-026: every role the station can't run without (branch manager, cash-up, dispatch) needs a named backup. A backup is “ready” only when they're signed off on every controlled skill of that role. Review at least every 6 months, and test each backup at least once a year: let them run the role (acting cover counts) and record how it went.</p>
             {list.loading && !list.data ? <Loading /> : list.error ? <ErrorNote message={list.error} onRetry={list.reload} /> : !list.data?.length ? <Empty>No critical roles recorded yet.</Empty> : (
-                <Table head={["Role", "Holder", "Backup", "Readiness", "Last reviewed", ""]}>
+                <Table head={["Role", "Holder", "Backup", "Readiness", "Last tested", "Last reviewed", ""]}>
                     {list.data.map((c) => (
                         <tr key={c.id}>
                             <td className="px-3 py-2"><div className="font-medium">{c.title}</div><div className="max-w-xs truncate text-xs text-[#6b7280]" title={c.criticalTasks}>{c.officeName} · {c.criticalTasks}</div></td>
                             <td className="px-3 py-2"><button className="hover:underline" onClick={() => openFile(c.holderId)}>{c.holderName}</button></td>
                             <td className="px-3 py-2">{c.backupId ? <button className="hover:underline" onClick={() => openFile(c.backupId!, "training")}>{c.backupName}</button> : "—"}</td>
                             <td className="px-3 py-2"><Pill tone={READINESS[c.readiness].tone}>{READINESS[c.readiness].text}</Pill></td>
+                            <td className="px-3 py-2">
+                                {c.lastTestedAt ? <>{day(c.lastTestedAt)}{c.lastTest && <div className={`text-xs ${c.lastTest.result === "READY" ? "text-green-700" : "text-amber-700"}`} title={c.lastTest.note}>{c.lastTest.result === "READY" ? "Ran it well" : "Needs more work"}</div>}</> : "Never"}
+                                {c.backupId && backupTestDue(c.lastTestedAt ?? null, Date.now()) && <div className="text-xs text-amber-700">Test due</div>}
+                            </td>
                             <td className="px-3 py-2">{day(c.lastReviewedAt)}{c.lastReviewedAt && Date.now() - c.lastReviewedAt > 182 * 864e5 && <div className="text-xs text-amber-700">Review due</div>}</td>
                             <td className="whitespace-nowrap px-3 py-2 text-right">
                                 <Btn small kind="ghost" onClick={async () => { const r = await peopleService.reviewCriticalRole(c.id); if (r.success) { showToast("Marked as reviewed", "success"); list.reload(); } else showToast(r.message, "error"); }}>Reviewed</Btn>
+                                {c.backupId && <Btn small kind="ghost" onClick={() => setTesting(c)}>Record a test</Btn>}
                                 <Btn small kind="ghost" onClick={() => setEdit(c)}>Edit</Btn>
                             </td>
                         </tr>
                     ))}
                 </Table>
             )}
+            {testing && <BackupTest role={testing} onClose={() => setTesting(null)} onSaved={() => { setTesting(null); list.reload(); }} />}
             {edit && <CriticalRoleForm role={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); list.reload(); }} />}
         </Card>
+    );
+};
+
+const BackupTest = ({ role, onClose, onSaved }: { role: CriticalRole; onClose: () => void; onSaved: () => void }) => {
+    const { showToast } = useToast();
+    const { busy, run } = useSubmit();
+    const [result, setResult] = useState<"READY" | "NEEDS_WORK">("READY");
+    const [note, setNote] = useState("");
+    const [on, setOn] = useState(toDateInput(Date.now()));
+    const save = async () => {
+        const ok = await run(() => peopleService.testBackup(role.id, { result, note, at: fromDateInput(on) ?? Date.now() }), showToast, "Test recorded");
+        if (ok) onSaved();
+    };
+    return (
+        <Modal title={`Backup test: ${role.title}`} onClose={onClose} footer={<><Btn kind="outline" onClick={onClose}>Cancel</Btn><Btn onClick={save} disabled={busy || !note.trim()}>Save</Btn></>}>
+            <div className="space-y-3">
+                <p className="text-sm text-[#6b7280]">{role.backupName} covering for {role.holderName}. Completed acting cover is recorded automatically.</p>
+                <Field label="Date"><Input type="date" value={on} onChange={(e) => setOn(e.target.value)} /></Field>
+                <Field label="How did it go?"><Select value={result} onChange={(e) => setResult(e.target.value as "READY" | "NEEDS_WORK")}><option value="READY">Ran the role well</option><option value="NEEDS_WORK">Needs more work</option></Select></Field>
+                <Field label="What they covered and how it went"><TextArea value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Ran the morning cash-up and dispatch for two days; deposit was on time." /></Field>
+            </div>
+        </Modal>
     );
 };
 
@@ -140,6 +169,7 @@ export const AddEmployee = ({ onClose, onSaved }: { onClose: () => void; onSaved
             officeId: f.officeId ?? "", employmentType: f.employmentType as EmploymentType, startDate: fromDateInput(f.start) ?? 0, endDate: needsEnd ? fromDateInput(f.end) : null,
             supervisorId: f.supervisorId || null, shiftStart: f.shiftStart || SHIFT[f.role as StaffRole], emergencyContact: f.emergencyContact || null,
             monthlySalary: isAdmin && f.salary ? Number(f.salary) : null, allowances: isAdmin && f.allow ? Number(f.allow) : null, createAccess: f.createAccess,
+            objectives: devType ? f.objectives || null : null,
         }), showToast, "Added. Work through onboarding next.");
         if (out) onSaved(out.id);
     };
@@ -165,6 +195,7 @@ export const AddEmployee = ({ onClose, onSaved }: { onClose: () => void; onSaved
                     <Select value={f.supervisorId ?? ""} onChange={(e) => set({ supervisorId: e.target.value })}><option value="">—</option>{staff.filter((e) => ["MANAGER", "ADMIN", "FRONTDESK"].includes(e.role)).map((e) => <option key={e.id} value={e.id}>{e.name} · {e.jobTitle}</option>)}</Select>
                 </Field>
                 <Field label="Shift starts" hint="Used to work out lateness."><Input type="time" value={f.shiftStart ?? SHIFT[f.role as StaffRole]} onChange={(e) => set({ shiftStart: e.target.value })} /></Field>
+                {devType && <Field label="Learning and performance objectives (required)" error={errors.objectives} className="sm:col-span-2" hint="HR-023: what they'll learn and be able to do, and by when. Assessed at the end of the assignment."><TextArea value={f.objectives ?? ""} onChange={(e) => set({ objectives: e.target.value })} /></Field>}
                 <Field label="Emergency contact" className="sm:col-span-2"><Input value={f.emergencyContact ?? ""} onChange={(e) => set({ emergencyContact: e.target.value })} placeholder="Name, relationship, phone" /></Field>
                 {isAdmin && (
                     <>

@@ -10,16 +10,18 @@ import {
     ATTENDANCE_LABEL, CASE_KIND_LABEL, CASE_STATUS_LABEL, EMPLOYEE_STATUS_LABEL, EMPLOYMENT_TYPE_LABEL, FILE_DOC_LABEL, LEAVE_TYPE_LABEL, MOVEMENT_LABEL, ONBOARDING_ITEMS,
     PROBATION_CHECKPOINTS, PROBATION_DECISION_LABEL, PROBATION_RATINGS, ROLE_LABEL, SEPARATION_LABEL, accountabilityText, attendanceSummary, competenciesFor,
     fileCompleteness, probationDecisionProblems, probationSchedule, requiredFileDocs, reviewTotal, scorecardFor, trainingState,
-    type CheckInRating, type EmployeeStatus, type FileDocType, type ProbationDecision,
+    DEVELOPMENTAL_TYPES, END_ASSESSMENT_LABEL, addMonths, endAssessmentProblems, probationTargetProblem,
+    type CheckInRating, type EmployeeStatus, type EndAssessment, type EndAssessmentOutcome, type FileDocType, type ProbationDecision,
 } from "../../utils/peopleRules";
 import { Btn, Card, Empty, ErrorNote, Field, Input, Loading, Modal, Pill, Select, Table, TextArea, day, dayTime, fromDateInput, money, time, toDateInput, useLoad, useSubmit } from "../Fleet/fleetUi";
 import { usePeople } from "./PeopleHub";
-import { FileUpload, StatusPill, TrainingPill, fmtIso, pct } from "./peopleUi";
+import { FileUpload, StatusPill, TrainingPill, currentQuarter, fmtIso, pct } from "./peopleUi";
 import { TrainingRecordModal } from "./PeopleTraining";
 import { LeaveForm } from "./PeopleLeave";
-import { ReviewModal, StartReview } from "./PeoplePerformance";
+import { KpiPlanModal, ReviewModal, StartReview } from "./PeoplePerformance";
 import { CaseModal, OpenCase } from "./PeopleCases";
-import { MovementForm, StartExit } from "./PeopleMoves";
+import { MovementForm, Orientation, StartExit } from "./PeopleMoves";
+import { printOfferLetter } from "./offerLetter";
 
 const SECTIONS = [
     { key: "details", label: "Details" },
@@ -82,7 +84,7 @@ type P = { d: EmployeeDetail; reload: () => void };
 const Row = ({ k, v }: { k: string; v: React.ReactNode }) => <div className="flex justify-between gap-3 border-b border-[#f1f2f4] py-1.5 text-sm last:border-0"><span className="text-[#6b7280]">{k}</span><span className="text-right font-medium">{v}</span></div>;
 
 const Details = ({ d, reload }: P) => {
-    const { isAdmin, staff } = usePeople();
+    const { isAdmin, staff, settings } = usePeople();
     const { showToast } = useToast();
     const { busy, errors, run } = useSubmit();
     const e = d.employee;
@@ -107,7 +109,7 @@ const Details = ({ d, reload }: P) => {
     };
     return (
         <div className="grid gap-4 md:grid-cols-2">
-            <Card title="Employment" actions={<Btn small kind="ghost" onClick={() => setEdit(true)}>Edit</Btn>}>
+            <Card title="Employment" actions={<div className="flex gap-1">{isAdmin && e.status !== "SEPARATED" && e.status !== "ARCHIVED" && <Btn small kind="ghost" onClick={() => printOfferLetter(e, settings.probationMonths)}>Print offer letter</Btn>}<Btn small kind="ghost" onClick={() => setEdit(true)}>Edit</Btn></div>}>
                 <div className="px-4 py-2">
                     <Row k="Role" v={`${e.jobTitle} (${ROLE_LABEL[e.role]})`} />
                     <Row k="Station" v={e.officeName} />
@@ -123,6 +125,7 @@ const Details = ({ d, reload }: P) => {
                 </div>
             </Card>
             <div className="space-y-4">
+                {DEVELOPMENTAL_TYPES.includes(e.employmentType) && <AssignmentCard d={d} reload={reload} />}
                 {isAdmin && (
                     <Card title="Pay" actions={<Btn small kind="ghost" onClick={() => setPay(true)}>Change pay</Btn>}>
                         <div className="px-4 py-2">
@@ -141,7 +144,7 @@ const Details = ({ d, reload }: P) => {
                         {accountabilityText(d.accountability).length ? <ul className="list-disc pl-5">{accountabilityText(d.accountability).map((t) => <li key={t}>{t}</li>)}</ul> : <span className="text-[#6b7280]">No parcels, cash, vehicle, keys or fuel advances outstanding.</span>}
                     </div>
                 </Card>
-                {e.status !== "SEPARATED" && (
+                {e.status !== "SEPARATED" && e.status !== "ARCHIVED" && (
                     <Card title="Change status">
                         <div className="space-y-2 px-4 py-3">
                             <Select value={statusTo} onChange={(x) => setStatusTo(x.target.value as EmployeeStatus)} aria-label="New status">
@@ -309,6 +312,7 @@ const ProbationSection = ({ d, reload }: P) => {
     };
     return (
         <div className="space-y-4">
+            <ProbationTargets d={d} reload={reload} />
             <Card title={`Probation · ${day(p.startOn)} to ${day(p.extendedTo ?? p.endOn)}${p.extendedTo ? " (extended)" : ""}`}>
                 <ul className="divide-y divide-[#f1f2f4]">
                     {sched.map((c) => (
@@ -317,7 +321,7 @@ const ProbationSection = ({ d, reload }: P) => {
                                 <span className="font-medium">{c.label}</span>
                                 <span className="text-xs text-[#6b7280]">{c.done ? `done ${day(c.done.at)}` : `due ${day(c.dueOn)}`}</span>
                                 <Pill tone={c.state === "DONE" ? "green" : c.state === "OVERDUE" ? "red" : c.state === "DUE" ? "amber" : "gray"}>{c.state === "DONE" ? "Done" : c.state === "OVERDUE" ? "Overdue" : c.state === "DUE" ? "Due" : "Upcoming"}</Pill>
-                                {!c.done && !p.decision && <Btn small kind="ghost" onClick={() => setCheckKey(c.key)}>Record check-in</Btn>}
+                                {!c.done && !p.decision && (probationTargetProblem(p, c.key) ? <span className="text-xs text-amber-700">{probationTargetProblem(p, c.key)}</span> : <Btn small kind="ghost" onClick={() => setCheckKey(c.key)}>Record check-in</Btn>)}
                             </div>
                             <div className="text-xs text-[#6b7280]">Focus: {c.focus}. Evidence: {c.evidence}.</div>
                             {c.done && (
@@ -375,6 +379,84 @@ const ProbationSection = ({ d, reload }: P) => {
     );
 };
 
+/** HR-011 steps 1, 2 and 5: targets written down at the start, so check-ins and the decision measure against them. */
+const ProbationTargets = ({ d, reload }: P) => {
+    const { showToast } = useToast();
+    const { busy, errors, run } = useSubmit();
+    const p = d.probation!;
+    const [edit, setEdit] = useState(!p.phase1Targets && !p.phase2Targets && !p.decision);
+    const [t1, setT1] = useState(p.phase1Targets ?? "");
+    const [t2, setT2] = useState(p.phase2Targets ?? "");
+    const save = async () => {
+        const ok = await run(() => peopleService.setProbationTargets(d.employee.id, { phase1Targets: t1, phase2Targets: t2 }), showToast, "Targets saved; the employee sees them in My HR");
+        if (ok) { setEdit(false); reload(); }
+    };
+    const missing = !p.phase1Targets || !p.phase2Targets;
+    return (
+        <Card title="Probation targets" actions={!edit && !(p.decision && p.decision !== "EXTEND") && <Btn small kind="ghost" onClick={() => setEdit(true)}>{missing ? "Set targets" : "Change"}</Btn>}>
+            {edit ? (
+                <div className="space-y-3 px-4 py-3">
+                    <p className="text-xs text-[#6b7280]">Agree these with the employee in week 1. They see them in My HR, and every check-in and the final decision are judged against them.</p>
+                    <Field label="Phase 1: weeks 1–4 (learning, supervised work)" error={errors.phase1Targets}><TextArea value={t1} onChange={(x) => setT1(x.target.value)} placeholder="E.g. signed off for parcel custody and POD by week 4; on time every day; knows the station routes" /></Field>
+                    <Field label="Phase 2: months 2–3 (independent work)" error={errors.phase2Targets}><TextArea value={t2} onChange={(x) => setT2(x.target.value)} placeholder="E.g. 20+ deliveries a day alone; 90% first-attempt success; no cash shortages" /></Field>
+                    <div className="flex gap-2"><Btn onClick={save} disabled={busy}>Save targets</Btn>{!missing && <Btn kind="outline" onClick={() => setEdit(false)}>Cancel</Btn>}</div>
+                </div>
+            ) : missing ? (
+                <p className="px-4 py-3 text-sm text-amber-800">No targets yet. Check-ins can't be recorded until they're set (HR-011: probation is an evidence period, not passive waiting).</p>
+            ) : (
+                <div className="grid gap-3 px-4 py-3 text-sm md:grid-cols-2">
+                    <div><div className="text-xs font-semibold text-[#6b7280]">Phase 1 · weeks 1–4</div><p className="whitespace-pre-line">{p.phase1Targets}</p></div>
+                    <div><div className="text-xs font-semibold text-[#6b7280]">Phase 2 · months 2–3</div><p className="whitespace-pre-line">{p.phase2Targets}</p></div>
+                    {p.targetsUpdatedAt && <p className="text-xs text-[#6b7280] md:col-span-2">Set {day(p.targetsUpdatedAt)} by {p.targetsByName}</p>}
+                </div>
+            )}
+        </Card>
+    );
+};
+
+/** HR-023: objectives for temporary, intern and national service staff, and the end-of-assignment assessment. */
+const AssignmentCard = ({ d, reload }: P) => {
+    const { showToast } = useToast();
+    const { busy, run } = useSubmit();
+    const e = d.employee;
+    const [open, setOpen] = useState(false);
+    const [objectives, setObjectives] = useState(e.objectives ?? "");
+    const [editObj, setEditObj] = useState(!e.objectives);
+    const [a, setA] = useState<{ outcome?: EndAssessmentOutcome; objectivesMet?: EndAssessment["objectivesMet"]; note: string }>({ note: "" });
+    const issues = endAssessmentProblems(a, e.objectives);
+    const saveObj = async () => { const ok = await run(() => peopleService.updateEmployee(e.id, { objectives }), showToast, "Objectives saved"); if (ok) { setEditObj(false); reload(); } };
+    const save = async () => { const ok = await run(() => peopleService.endAssessment(e.id, { outcome: a.outcome!, objectivesMet: a.objectivesMet!, note: a.note }), showToast, "Assessment recorded"); if (ok) { setOpen(false); reload(); } };
+    const endingSoon = e.endDate && e.endDate < Date.now() + 30 * 864e5;
+    return (
+        <Card title="Assignment (HR-023)" actions={!e.endAssessment && <Btn small kind={endingSoon ? "primary" : "ghost"} onClick={() => setOpen(true)}>End-of-assignment assessment</Btn>}>
+            <div className="space-y-2 px-4 py-3 text-sm">
+                <div className="text-xs font-semibold text-[#6b7280]">Learning and performance objectives</div>
+                {editObj ? (
+                    <><TextArea value={objectives} onChange={(x) => setObjectives(x.target.value)} placeholder="What they'll learn and be able to do, and by when" /><Btn small onClick={saveObj} disabled={busy || !objectives.trim()}>Save</Btn></>
+                ) : <p className="whitespace-pre-line">{e.objectives} <button className="text-xs text-[#ea690c] underline" onClick={() => setEditObj(true)}>Edit</button></p>}
+                <p className="text-xs text-[#6b7280]">Same safety, confidentiality, parcel and cash rules as everyone; no unsupervised critical work before sign-off.</p>
+                {e.endAssessment ? (
+                    <div className="rounded-lg bg-gray-50 px-3 py-2"><b>{END_ASSESSMENT_LABEL[e.endAssessment.outcome]}</b> · objectives {e.endAssessment.objectivesMet === "MET" ? "met" : e.endAssessment.objectivesMet === "PARTLY" ? "partly met" : "not met"}<div className="text-xs">{e.endAssessment.note}</div><div className="text-xs text-[#6b7280]">{day(e.endAssessment.at)} · {e.endAssessment.byName}</div></div>
+                ) : endingSoon && <p className="text-xs text-amber-800">The assignment ends {day(e.endDate)}. Record the assessment before the exit can close.</p>}
+            </div>
+            {open && (
+                <Modal title="End-of-assignment assessment" subtitle={e.name} onClose={() => setOpen(false)} footer={<><Btn kind="outline" onClick={() => setOpen(false)}>Cancel</Btn><Btn onClick={save} disabled={busy || issues.length > 0}>Record</Btn></>}>
+                    <div className="space-y-3">
+                        <Field label="Objectives">
+                            <Select value={a.objectivesMet ?? ""} onChange={(x) => setA({ ...a, objectivesMet: x.target.value as EndAssessment["objectivesMet"] })}><option value="">Choose…</option><option value="MET">Met</option><option value="PARTLY">Partly met</option><option value="NOT_MET">Not met</option></Select>
+                        </Field>
+                        <Field label="Recommendation">
+                            <Select value={a.outcome ?? ""} onChange={(x) => setA({ ...a, outcome: x.target.value as EndAssessmentOutcome })}><option value="">Choose…</option>{(Object.keys(END_ASSESSMENT_LABEL) as EndAssessmentOutcome[]).map((k) => <option key={k} value={k}>{END_ASSESSMENT_LABEL[k]}</option>)}</Select>
+                        </Field>
+                        <Field label="Evidence and feedback"><TextArea rows={4} value={a.note} onChange={(x) => setA({ ...a, note: x.target.value })} placeholder="What they did well, where they fell short, attendance, conduct" /></Field>
+                        {issues.length > 0 && a.note && <ul className="list-disc pl-5 text-xs text-amber-800">{issues.map((i) => <li key={i}>{i}</li>)}</ul>}
+                    </div>
+                </Modal>
+            )}
+        </Card>
+    );
+};
+
 const AttendanceLeave = ({ d, reload }: P) => {
     const [leave, setLeave] = useState(false);
     const s = attendanceSummary(d.attendance);
@@ -394,7 +476,7 @@ const AttendanceLeave = ({ d, reload }: P) => {
                                 <td className="px-3 py-1.5">{fmtIso(r.date)}</td>
                                 <td className="px-3 py-1.5">{time(r.clockInAt)}</td>
                                 <td className="px-3 py-1.5">{time(r.clockOutAt)}</td>
-                                <td className="px-3 py-1.5"><Pill tone={r.status === "PRESENT" ? "green" : r.status === "LATE" ? "amber" : r.status === "ABSENT" ? "red" : "gray"}>{ATTENDANCE_LABEL[r.status]}</Pill>{r.reason && <div className="text-[11px] text-[#6b7280]">{r.reason}</div>}</td>
+                                <td className="px-3 py-1.5"><Pill tone={r.status === "PRESENT" ? "green" : r.status === "LATE" ? "amber" : r.status === "ABSENT" ? "red" : "gray"}>{ATTENDANCE_LABEL[r.status]}</Pill>{r.reason && <div className="text-[11px] text-[#6b7280]">{r.reason}</div>}{r.reported && <div className="text-[11px] text-sky-800">Told in advance: {r.reported.kind === "LATE" ? `late, in by ${r.reported.expectedAt}` : "absent"} ({r.reported.reason})</div>}</td>
                             </tr>
                         ))}
                     </Table>
@@ -427,7 +509,38 @@ const Reviews = ({ d, reload }: P) => {
     const [open, setOpen] = useState<string | null>(null);
     const [start, setStart] = useState(false);
     const card = scorecardFor(d.employee.role, settings.scorecards);
+    const [kpi, setKpi] = useState<string | null>(null);
+    const finals = card ? d.reviews.filter((r) => r.status === "FINAL").sort((a, b) => (a.period < b.period ? -1 : 1)).map((r) => ({ period: r.period, total: reviewTotal(card, r.scores).total })) : [];
     return (
+        <div className="space-y-4">
+        {finals.length > 1 && (
+            <Card title="Score over time">
+                <div className="flex items-end gap-3 px-4 py-3" role="img" aria-label={finals.map((f) => `${f.period} ${f.total}`).join(", ")}>
+                    {finals.map((f) => (
+                        <div key={f.period} className="flex flex-1 flex-col items-center gap-1 text-xs">
+                            <span className="font-semibold">{f.total}</span>
+                            <span className={`w-full max-w-[48px] rounded-t ${f.total >= 85 ? "bg-emerald-500" : f.total >= 70 ? "bg-[#257de0]" : f.total >= 55 ? "bg-amber-400" : "bg-red-500"}`} style={{ height: `${Math.max(6, f.total)}px` }} />
+                            <span className="text-[#6b7280]">{f.period}</span>
+                        </div>
+                    ))}
+                </div>
+                <p className="border-t px-4 py-2 text-xs text-[#6b7280]">Use the trend, not one review, for major decisions (HR-015).</p>
+            </Card>
+        )}
+        <Card title="KPIs agreed" actions={card && <Btn small kind="outline" onClick={() => setKpi(currentQuarter())}>Agree KPIs</Btn>}>
+            {!d.kpiPlans?.length ? <Empty>No KPIs agreed yet. Agree them at the start of each quarter so the review measures against them.</Empty> : (
+                <ul className="divide-y divide-[#f1f2f4] text-sm">
+                    {d.kpiPlans.map((k) => (
+                        <li key={k.id} className="px-4 py-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2"><b>{k.period}</b><span className="text-xs text-[#6b7280]">agreed {day(k.agreedAt)} by {k.agreedByName} · {k.acknowledgedAt ? `acknowledged ${day(k.acknowledgedAt)}` : "not yet acknowledged"}</span></div>
+                            <ul className="mt-1 grid gap-x-4 text-xs md:grid-cols-2">{k.targets.map((t) => <li key={t.key}><span className="text-[#6b7280]">{card?.dimensions.find((x) => x.key === t.key)?.label ?? t.key}:</span> {t.target}</li>)}</ul>
+                            {k.employeeNote && <p className="mt-1 text-xs">Employee: {k.employeeNote}</p>}
+                        </li>
+                    ))}
+                </ul>
+            )}
+            {kpi && <KpiPlanModal employeeId={d.employee.id} period={kpi} existing={d.kpiPlans?.find((k) => k.period === kpi)} onClose={() => setKpi(null)} onSaved={() => { setKpi(null); reload(); }} />}
+        </Card>
         <Card title="Performance reviews" actions={<Btn small kind="outline" onClick={() => setStart(true)}>Start a review</Btn>}>
             {d.reviews.length === 0 ? <Empty>No reviews yet.</Empty> : (
                 <Table head={["Period", "Score", "Status", "Reviewer"]}>
@@ -447,6 +560,7 @@ const Reviews = ({ d, reload }: P) => {
             {open && <ReviewModal review={d.reviews.find((r) => r.id === open)!} onClose={() => setOpen(null)} onSaved={reload} />}
             {start && <StartReview employeeId={d.employee.id} onClose={() => setStart(false)} onStarted={() => { setStart(false); reload(); }} />}
         </Card>
+        </div>
     );
 };
 
@@ -475,32 +589,46 @@ const Cases = ({ d, reload }: P) => {
 };
 
 const Moves = ({ d, reload }: P) => {
-    const { go } = usePeople();
+    const { go, isAdmin, settings } = usePeople();
+    const { showToast } = useToast();
+    const { busy, run } = useSubmit();
     const [move, setMove] = useState(false);
     const [exit, setExit] = useState(false);
+    const [orient, setOrient] = useState<string | null>(null);
     const e = d.employee;
+    const left = e.status === "SEPARATED" || e.status === "ARCHIVED";
+    const keepUntil = d.exit ? addMonths(d.exit.finalDay, 12 * (settings.recordRetentionYears ?? 6)) : null;
+    const archive = async () => {
+        if (!window.confirm(`Archive ${e.name}'s file? It leaves the staff lists but is kept, read-only, until ${day(keepUntil)}.`)) return;
+        if (await run(() => peopleService.archiveEmployee(e.id), showToast, "File archived")) reload();
+    };
     return (
         <div className="space-y-4">
-            <Card title="Transfers, promotions and acting" actions={e.status !== "SEPARATED" && <Btn small kind="outline" onClick={() => setMove(true)}>Propose a move</Btn>}>
+            <Card title="Transfers, promotions and acting" actions={!left && <Btn small kind="outline" onClick={() => setMove(true)}>Propose a move</Btn>}>
                 {d.movements.length === 0 ? <Empty>No moves.</Empty> : (
                     <ul className="divide-y divide-[#f1f2f4] text-sm">
                         {d.movements.map((m) => (
                             <li key={m.id} className="px-4 py-2">
                                 <div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{MOVEMENT_LABEL[m.kind]}: {m.fromOfficeName} {ROLE_LABEL[m.fromRole].toLowerCase()} → {m.toOfficeName} {(m.newJobTitle ?? ROLE_LABEL[m.toRole]).toLowerCase()}</span><Pill tone={m.status === "COMPLETED" ? "green" : m.status === "CANCELLED" ? "gray" : "amber"}>{m.status.charAt(0) + m.status.slice(1).toLowerCase()}</Pill></div>
                                 <div className="text-xs text-[#6b7280]">From {day(m.effectiveOn)}{m.endsOn && ` to ${day(m.endsOn)}`} · {m.reason}</div>
+                                {m.status === "COMPLETED" && (m.orientation
+                                    ? <div className="text-xs text-green-700">Orientation done {day(m.orientation.at)}{m.orientation.byName && ` by ${m.orientation.byName}`}: {m.orientation.note}</div>
+                                    : <div className="text-xs text-amber-700">Orientation not recorded · <button className="text-[#ea690c] underline" onClick={() => setOrient(m.id)}>Record it</button></div>)}
                             </li>
                         ))}
                     </ul>
                 )}
             </Card>
-            <Card title="Exit" actions={!d.exit && e.status !== "SEPARATED" && <Btn small kind="outline" onClick={() => setExit(true)}>Start exit</Btn>}>
+            <Card title="Exit" actions={!d.exit && !left ? <Btn small kind="outline" onClick={() => setExit(true)}>Start exit</Btn> : isAdmin && e.status === "SEPARATED" && d.exit?.status === "CLOSED" ? <Btn small kind="outline" onClick={archive} disabled={busy}>Archive file</Btn> : undefined}>
                 {d.exit ? (
                     <div className="px-4 py-3 text-sm">
                         <p><b>{SEPARATION_LABEL[d.exit.type]}</b>: notice {day(d.exit.noticeOn)}, final day {day(d.exit.finalDay)}. {d.exit.reason}</p>
                         <p className="mt-1 text-xs text-[#6b7280]">{d.exit.status === "CLOSED" ? `Closed ${day(d.exit.closedAt)} by ${d.exit.closedByName}` : "Clearance in progress."} <button className="text-[#ea690c] underline" onClick={() => go("moves")}>Open in Moves &amp; exits</button></p>
+                        {d.exit.status === "CLOSED" && keepUntil && <p className="mt-1 text-xs text-[#6b7280]">{e.status === "ARCHIVED" ? "Archived. " : ""}Keep this file until {day(keepUntil)} ({settings.recordRetentionYears ?? 6} years after the final day), then dispose of it securely.</p>}
                     </div>
                 ) : <Empty>No exit in progress.</Empty>}
             </Card>
+            {orient && <Orientation movementId={orient} onClose={() => setOrient(null)} onSaved={() => { setOrient(null); reload(); }} />}
             {move && <MovementForm employeeId={e.id} onClose={() => setMove(false)} onSaved={() => { setMove(false); reload(); }} />}
             {exit && <StartExit employeeId={e.id} onClose={() => setExit(false)} onSaved={() => { setExit(false); reload(); }} />}
         </div>

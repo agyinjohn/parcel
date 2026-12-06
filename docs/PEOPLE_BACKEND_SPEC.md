@@ -2,6 +2,8 @@
 
 For the backend developer. These endpoints back the new **HR Dashboard** (`/hr/…`, manager and admin) and **My HR** (every staff member), built from SOP Volume 9 (People, HR & Training). The frontend is finished and runs on sample data (`npm run dev:mock`). It switches to the real backend as soon as these endpoints exist.
 
+> **Round 2:** `PEOPLE_BACKEND_HANDOUT.md` adds the availability gate, late/absent reports, probation targets, KPI agreement, PIP outcomes, retaliation watch, training needs, payroll adjustments, orientation, backup tests and archiving. Build this spec first, then the handout.
+
 Shapes below are exactly what the frontend sends and reads (`src/services/peopleService.ts`, `src/utils/peopleRules.ts`). The sample backend in `src/mocks/peopleMock.ts` shows every rule working and can be read as a reference implementation; `src/mocks/peopleMock.test.ts` lists the key rules as tests.
 
 **Conventions (same as the fleet endpoints):**
@@ -494,6 +496,7 @@ See the service type for the exact shape. It includes:
 - [ ] Part I: cases: PIP, disciplinary (response before decision), grievances routed to HQ
 - [ ] Part J: moves (switch the user's role and office on completion), exits, clearance, automatic access removal
 - [ ] Part K: critical roles, overview, payroll input, `/people/me`, audit
+- [ ] Round 2: everything in `PEOPLE_BACKEND_HANDOUT.md` (its own checklist is in section 17)
 
 **Testing against the frontend:** run `npm run dev:mock` to see the expected behaviour, then point the app at the test backend. Demo logins in sample mode (any password):
 - manager 0200000002

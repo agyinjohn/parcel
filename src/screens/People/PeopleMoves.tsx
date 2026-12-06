@@ -23,7 +23,7 @@ export const PeopleMoves = () => {
     const [exit, setExit] = useState<Exit | null>(null);
     const [newMove, setNewMove] = useState(false);
     const [newExit, setNewExit] = useState(false);
-    const moveRows = (moves.data ?? []).filter((m) => showDone || ["PROPOSED", "APPROVED"].includes(m.status));
+    const moveRows = (moves.data ?? []).filter((m) => showDone || ["PROPOSED", "APPROVED"].includes(m.status) || (m.status === "COMPLETED" && !m.orientation));
     return (
         <div className="space-y-4">
             <div className="flex justify-end"><Check checked={showDone} onChange={setShowDone}>Show completed</Check></div>
@@ -57,6 +57,7 @@ export const PeopleMoves = () => {
                                         <div className="font-medium"><span role="link" className="hover:underline" onClick={(e) => { e.stopPropagation(); openFile(m.employeeId, "moves"); }}>{m.employeeName}</span> <span className="font-normal text-[#6b7280]">· {MOVEMENT_LABEL[m.kind]}</span></div>
                                         <div className="text-xs text-[#6b7280]">{m.fromOfficeName} {ROLE_LABEL[m.fromRole].toLowerCase()} → {m.toOfficeName} {(m.newJobTitle ?? ROLE_LABEL[m.toRole]).toLowerCase()} · from {day(m.effectiveOn)}{m.endsOn && ` to ${day(m.endsOn)}`}</div>
                                     </div>
+                                    {m.status === "COMPLETED" && !m.orientation && <Pill tone="amber">Orientation due</Pill>}
                                     <Pill tone={m.status === "COMPLETED" ? "green" : m.status === "CANCELLED" ? "gray" : m.status === "APPROVED" ? "blue" : "amber"}>{m.status === "PROPOSED" ? "Waiting for HQ" : m.status.charAt(0) + m.status.slice(1).toLowerCase()}</Pill>
                                 </button>
                             </li>
@@ -69,6 +70,34 @@ export const PeopleMoves = () => {
             {newMove && <MovementForm onClose={() => setNewMove(false)} onSaved={() => { setNewMove(false); moves.reload(); }} />}
             {newExit && <StartExit onClose={() => setNewExit(false)} onSaved={() => { setNewExit(false); exits.reload(); }} />}
         </div>
+    );
+};
+
+const ORIENTATION_HINT = "HR-021: the receiving manager walks them through the new station or role: people, local routes and customers, cash and custody rules, safety, who to call. Note what was covered.";
+
+const OrientationInline = ({ m, onSaved }: { m: Movement; onSaved: (r: Movement | null) => void }) => {
+    const { showToast } = useToast();
+    const { busy, run } = useSubmit();
+    const [note, setNote] = useState("");
+    return (
+        <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50/40 p-3">
+            <div className="font-semibold">Orientation at the new post</div>
+            <p className="text-xs text-[#6b7280]">{ORIENTATION_HINT}</p>
+            <TextArea value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Met the team, rode the Osu loop with Kwame, went through cash-up and the safe" />
+            <Btn small disabled={busy || !note.trim()} onClick={async () => onSaved(await run(() => peopleService.recordOrientation(m.id, note), showToast, "Orientation recorded"))}>Record orientation</Btn>
+        </div>
+    );
+};
+
+export const Orientation = ({ movementId, onClose, onSaved }: { movementId: string; onClose: () => void; onSaved: () => void }) => {
+    const { showToast } = useToast();
+    const { busy, run } = useSubmit();
+    const [note, setNote] = useState("");
+    const save = async () => { if (await run(() => peopleService.recordOrientation(movementId, note), showToast, "Orientation recorded")) onSaved(); };
+    return (
+        <Modal title="Record orientation" subtitle={ORIENTATION_HINT} onClose={onClose} footer={<><Btn kind="outline" onClick={onClose}>Cancel</Btn><Btn onClick={save} disabled={busy || !note.trim()}>Save</Btn></>}>
+            <Field label="What was covered"><TextArea value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        </Modal>
     );
 };
 
@@ -134,6 +163,9 @@ const MoveModal = ({ m: initial, onClose }: { m: Movement; onClose: () => void }
                         </div>
                     )}
                     {m.handoverNote && <p><b>Handover:</b> {m.handoverNote}</p>}
+                    {m.status === "COMPLETED" && (m.orientation
+                        ? <p><b>Orientation:</b> {day(m.orientation.at)}{m.orientation.byName && ` by ${m.orientation.byName}`}. {m.orientation.note}</p>
+                        : <OrientationInline m={m} onSaved={apply} />)}
                     {m.reviewOn && <p className="text-xs text-[#6b7280]">Review on {day(m.reviewOn)}</p>}
                 </div>
                 <div>

@@ -7,7 +7,7 @@ import { Lock } from "lucide-react";
 import { useToast } from "../../components/ui/toast";
 import peopleService, { type Employee, type TrainingSession } from "../../services/peopleService";
 import {
-    COMPETENCIES, ROLE_LABEL, TRAINING_STEPS, competenciesFor, signOffProblems, trainingState, type StaffRole, type TrainingRecord,
+    COMPETENCIES, ROLE_LABEL, TRAINING_STEPS, competenciesFor, competency, needPriority, signOffProblems, trainingState, type NeedPriority, type StaffRole, type TrainingNeed, type TrainingRecord,
 } from "../../utils/peopleRules";
 import { Btn, Card, Check, Empty, ErrorNote, Field, Input, Loading, Modal, Pill, Select, Table, TextArea, day, fromDateInput, toDateInput, useLoad, useSubmit } from "../Fleet/fleetUi";
 import { usePeople } from "./PeopleHub";
@@ -19,7 +19,9 @@ export const PeopleTraining = () => {
     const data = useLoad(() => peopleService.listTraining({ officeId }), [officeId]);
     const sessions = useLoad(() => peopleService.listSessions({ officeId }), [officeId]);
     const [open, setOpen] = useState<{ employee: Employee; competency: string } | null>(null);
-    const [newSession, setNewSession] = useState(false);
+    const [newSession, setNewSession] = useState<{ competency?: string; officeId?: string } | null>(null);
+    const needs = useLoad(() => peopleService.trainingNeeds({ officeId }), [officeId]);
+    const [showAll, setShowAll] = useState(false);
     const [recordSession, setRecordSession] = useState<TrainingSession | null>(null);
     const now = Date.now();
     const comps = competenciesFor(role);
@@ -65,28 +67,35 @@ export const PeopleTraining = () => {
                 )}
             </Card>
 
-            <Card title="Training sessions" actions={<Btn small onClick={() => setNewSession(true)}>Plan a session</Btn>}>
-                {sessions.loading && !sessions.data ? <Loading /> : sessions.error ? <ErrorNote message={sessions.error} onRetry={sessions.reload} /> : !sessions.data?.length ? <Empty>No sessions yet. Plan one to train several people at once.</Empty> : (
-                    <Table head={["Date", "Session", "Skill", "Trainer", "Attendance", ""]}>
-                        {sessions.data.map((s) => {
-                            const marked = s.attendees.some((a) => a.attended != null);
-                            return (
-                                <tr key={s.id}>
-                                    <td className="px-3 py-2">{day(s.date)}</td>
-                                    <td className="px-3 py-2 font-medium">{s.title}</td>
-                                    <td className="px-3 py-2">{compLabel(s.competency)}</td>
-                                    <td className="px-3 py-2">{s.trainerName}</td>
-                                    <td className="px-3 py-2">{marked ? `${s.attendees.filter((a) => a.attended).length} of ${s.attendees.length} attended` : `${s.attendees.length} invited`}</td>
-                                    <td className="px-3 py-2 text-right">{!marked && s.date <= Date.now() + 864e5 && <Btn small kind="ghost" onClick={() => setRecordSession(s)}>Mark attendance</Btn>}</td>
-                                </tr>
-                            );
-                        })}
-                    </Table>
+            <TrainingNeeds needs={needs.data} loading={needs.loading} error={needs.error} reload={needs.reload} showAll={showAll} setShowAll={setShowAll} onPlan={(n) => setNewSession({ competency: n.competency, officeId: n.officeId })} />
+
+            <Card title="Training calendar" actions={<Btn small onClick={() => setNewSession({})}>Plan a session</Btn>}>
+                {sessions.loading && !sessions.data ? <Loading /> : sessions.error ? <ErrorNote message={sessions.error} onRetry={sessions.reload} /> : !sessions.data?.length ? <Empty>No sessions yet. Plan them from the needs above, starting with the high-priority skills.</Empty> : (
+                    <div className="divide-y divide-[#eef0f2]">
+                        {calendarMonths(sessions.data).map(({ month, items, past }) => (
+                            <div key={month} className={past ? "opacity-80" : ""}>
+                                <div className="bg-gray-50 px-4 py-1.5 text-xs font-semibold uppercase tracking-wide text-[#6b7280]">{month}{past ? " · done" : ""}</div>
+                                <ul className="divide-y divide-[#f1f2f4]">
+                                    {items.map((s) => {
+                                        const marked = s.attendees.some((a) => a.attended != null);
+                                        return (
+                                            <li key={s.id} className="flex flex-wrap items-center gap-3 px-4 py-2 text-sm">
+                                                <span className="w-24 text-xs text-[#6b7280]">{day(s.date)}</span>
+                                                <span className="min-w-[180px] flex-1"><b>{s.title}</b><span className="block text-xs text-[#6b7280]">{compLabel(s.competency)} · {s.trainerName}{s.officeName ? ` · ${s.officeName}` : ""}</span></span>
+                                                <span className="text-xs">{marked ? `${s.attendees.filter((a) => a.attended).length} of ${s.attendees.length} attended` : `${s.attendees.length} invited`}</span>
+                                                {!marked && s.date <= Date.now() + 864e5 && <Btn small kind="ghost" onClick={() => setRecordSession(s)}>Mark attendance</Btn>}
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            </div>
+                        ))}
+                    </div>
                 )}
             </Card>
 
             {open && <TrainingRecordModal employee={open.employee} competency={open.competency} record={rec(open.employee.id, open.competency)} onClose={() => setOpen(null)} onSaved={data.reload} />}
-            {newSession && <NewSession employees={data.data?.employees ?? []} onClose={() => setNewSession(false)} onSaved={() => { setNewSession(false); sessions.reload(); }} />}
+            {newSession && <NewSession employees={data.data?.employees ?? []} initial={newSession} onClose={() => setNewSession(null)} onSaved={() => { setNewSession(null); sessions.reload(); needs.reload(); }} />}
             {recordSession && <RecordSession session={recordSession} onClose={() => setRecordSession(null)} onSaved={() => { setRecordSession(null); sessions.reload(); data.reload(); }} />}
         </div>
     );
@@ -191,15 +200,15 @@ export const TrainingRecordModal = ({ employee, competency: key, record, onClose
     );
 };
 
-const NewSession = ({ employees, onClose, onSaved }: { employees: Employee[]; onClose: () => void; onSaved: () => void }) => {
+const NewSession = ({ employees, initial, onClose, onSaved }: { employees: Employee[]; initial?: { competency?: string; officeId?: string }; onClose: () => void; onSaved: () => void }) => {
     const { officeId, isAdmin, stations } = usePeople();
     const { showToast } = useToast();
     const { busy, errors, run } = useSubmit();
     const [title, setTitle] = useState("");
-    const [comp, setComp] = useState(COMPETENCIES[0].key);
+    const [comp, setComp] = useState(initial?.competency ?? COMPETENCIES[0].key);
     const [date, setDate] = useState(toDateInput(Date.now() + 2 * 864e5));
     const [trainer, setTrainer] = useState("");
-    const [office, setOffice] = useState(officeId ?? "");
+    const [office, setOffice] = useState(initial?.officeId ?? officeId ?? "");
     const [picked, setPicked] = useState<string[]>([]);
     const c = COMPETENCIES.find((x) => x.key === comp)!;
     const eligible = useMemo(() => employees.filter((e) => c.roles.includes(e.role) && e.status !== "SEPARATED" && (!office || e.officeId === office)), [employees, c, office]);
@@ -251,5 +260,48 @@ const RecordSession = ({ session, onClose, onSaved }: { session: TrainingSession
                 <p className="rounded-lg bg-gray-50 px-3 py-2 text-xs text-[#6b7280]">This records “explained”{demonstrated ? " and “demonstrated”" : ""} on each attendee's record. It isn't a sign-off: they still need supervised practice and an assessment.</p>
             </div>
         </Modal>
+    );
+};
+
+/** Sessions grouped by month: coming months first (the plan), then what's been done. */
+const calendarMonths = (list: TrainingSession[]) => {
+    const now = Date.now();
+    const label = (t: number) => new Date(t).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+    const up = list.filter((s) => s.date >= now - 864e5).sort((a, b) => a.date - b.date);
+    const done = list.filter((s) => s.date < now - 864e5).sort((a, b) => b.date - a.date);
+    const group = (xs: TrainingSession[], past: boolean) => {
+        const m = new Map<string, TrainingSession[]>();
+        xs.forEach((s) => m.set(label(s.date), [...(m.get(label(s.date)) ?? []), s]));
+        return [...m.entries()].map(([month, items]) => ({ month, items, past }));
+    };
+    return [...group(up, false), ...group(done, true)];
+};
+
+const PRIORITY_TONE: Record<NeedPriority, "red" | "amber" | "gray"> = { HIGH: "red", MEDIUM: "amber", LOW: "gray" };
+
+/** HR-020: where training is needed, why (gaps and field problems), and whether past training worked. */
+const TrainingNeeds = ({ needs, loading, error, reload, showAll, setShowAll, onPlan }: { needs: TrainingNeed[] | null | undefined; loading: boolean; error: string | null; reload: () => void; showAll: boolean; setShowAll: (v: boolean) => void; onPlan: (n: TrainingNeed) => void }) => {
+    const { isAdmin, officeId } = usePeople();
+    const order: NeedPriority[] = ["HIGH", "MEDIUM", "LOW"];
+    const rows = (needs ?? []).map((n) => ({ n, p: needPriority(n) })).filter((x) => showAll || x.p !== "LOW").sort((a, b) => order.indexOf(a.p) - order.indexOf(b.p) || b.n.notSignedOff - a.n.notSignedOff);
+    return (
+        <Card title="Training needs" actions={<Check checked={showAll} onChange={setShowAll}>Show all skills</Check>}>
+            <p className="border-b px-4 py-2 text-xs text-[#6b7280]">HR-020: built from who still needs sign-off, refreshers due, failed assessments and problems seen in the work (incidents, low review scores, cash shortages). Controlled skills come first. Plan sessions from here; first-time pass rate and problems after sign-off show whether the training is working.</p>
+            {loading && !needs ? <Loading /> : error ? <ErrorNote message={error} onRetry={reload} /> : rows.length === 0 ? <Empty>No training gaps or problems right now.</Empty> : (
+                <Table head={["Skill", ...(isAdmin && !officeId ? ["Station"] : []), "Gaps", "Seen in the work", "Training working?", "Priority", ""]}>
+                    {rows.map(({ n, p }) => (
+                        <tr key={`${n.officeId}-${n.competency}`}>
+                            <td className="px-3 py-2">{competency(n.competency)?.controlled && <Lock className="mr-1 inline h-3 w-3" />}<span className="font-medium">{compLabel(n.competency)}</span><div className="text-xs text-[#6b7280]">{n.needed} need it</div></td>
+                            {isAdmin && !officeId && <td className="px-3 py-2">{n.officeName}</td>}
+                            <td className="px-3 py-2 text-xs">{[n.notSignedOff ? `${n.notSignedOff} not signed off` : "", n.refresherDue ? `${n.refresherDue} refresher${n.refresherDue === 1 ? "" : "s"} due` : "", n.failedAssessments ? `${n.failedAssessments} failed assessment${n.failedAssessments === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ") || "—"}</td>
+                            <td className="px-3 py-2 text-xs">{n.signals.length ? n.signals.map((x) => <div key={x.text}>{x.text}</div>) : "—"}</td>
+                            <td className="px-3 py-2 text-xs">{n.firstTimePassRate == null ? "—" : `${Math.round(n.firstTimePassRate * 100)}% pass first time`}{n.issuesAfterSignOff > 0 && <div className="text-red-700">{n.issuesAfterSignOff} problem{n.issuesAfterSignOff === 1 ? "" : "s"} after sign-off: review the course</div>}</td>
+                            <td className="px-3 py-2"><Pill tone={PRIORITY_TONE[p]}>{p === "HIGH" ? "High" : p === "MEDIUM" ? "Medium" : "Low"}</Pill></td>
+                            <td className="whitespace-nowrap px-3 py-2 text-right">{n.plannedSessions ? <span className="text-xs text-emerald-700">{n.plannedSessions} planned</span> : p !== "LOW" && <Btn small kind="outline" onClick={() => onPlan(n)}>Plan session</Btn>}</td>
+                        </tr>
+                    ))}
+                </Table>
+            )}
+        </Card>
     );
 };

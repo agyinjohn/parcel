@@ -53,6 +53,9 @@ export const PeopleRules = () => {
                             <Field label="Carry over up to (days)"><Input disabled={ro} type="number" min={0} max={20} value={s.maxCarryOverDays} onChange={(e) => set({ maxCarryOverDays: Number(e.target.value) })} /></Field>
                             <Field label="Annual leave notice (days)"><Input disabled={ro} type="number" min={0} max={60} value={s.leaveNoticeDays} onChange={(e) => set({ leaveNoticeDays: Number(e.target.value) })} /></Field>
                             <Field label="Recognition from score"><Input disabled={ro} type="number" min={50} max={100} value={s.recognitionMinScore} onChange={(e) => set({ recognitionMinScore: Number(e.target.value) })} /></Field>
+                            <Field label="Flag after unexplained absences (30 days)"><Input disabled={ro} type="number" min={1} max={10} value={s.absenceAlertCount} onChange={(e) => set({ absenceAlertCount: Number(e.target.value) })} /></Field>
+                            <Field label="Flag after late arrivals (30 days)"><Input disabled={ro} type="number" min={1} max={15} value={s.lateAlertCount} onChange={(e) => set({ lateAlertCount: Number(e.target.value) })} /></Field>
+                            <Field label="Keep leavers' files (years)" hint="Counted from the final day; then the file is disposed of securely."><Input disabled={ro} type="number" min={1} max={20} value={s.recordRetentionYears} onChange={(e) => set({ recordRetentionYears: Number(e.target.value) })} /></Field>
                         </div>
                         {ro ? <p className="text-sm">{s.workSaturday ? "Saturdays are working days." : "Saturdays are days off."}</p> : <Check checked={s.workSaturday} onChange={(v) => set({ workSaturday: v })}>Saturdays are working days (counted in leave)</Check>}
                         <Field label="Public holidays" hint="One date per line (yyyy-mm-dd). Not counted as leave days.">
