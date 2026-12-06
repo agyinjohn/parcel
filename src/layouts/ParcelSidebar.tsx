@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { X, InboxIcon, SearchIcon, Layers, Edit, LogOut, CarIcon, ArrowDownToLine, ArrowUpFromLine, Settings, HelpCircle, Building2, Wallet, MessageSquareText } from "lucide-react";
+import { X, InboxIcon, SearchIcon, Layers, Edit, LogOut, CarIcon, ArrowDownToLine, ArrowUpFromLine, Settings, HelpCircle, Building2, Wallet, MessageSquareText, UserRound } from "lucide-react";
 import { CompanyName } from "../components/BrandMark";
 import { useStation } from "../contexts/StationContext";
 import { API_V2 } from "../config/api";
@@ -22,6 +22,7 @@ const navItems = [
     { label: "Counter Cash-up", path: "/parcel/cash-up", icon: Wallet, roles: ["MANAGER"] },
     { label: "Branch Settings", path: "/parcel/branch-settings", icon: Building2, roles: ["MANAGER"] },
     { label: "Send SMS",      path: "/parcel/sms",          icon: MessageSquareText, roles: ["MANAGER"] },
+    { label: "My HR",         path: "/parcel/my-hr",        icon: UserRound,   roles: ["FRONTDESK", "MANAGER"] },
     { label: "Settings",      path: "/parcel/settings",     icon: Settings,    roles: ["FRONTDESK", "MANAGER"] },
     { label: "Help",          path: "/parcel/help",         icon: HelpCircle,  roles: ["FRONTDESK", "MANAGER"] },
 ];

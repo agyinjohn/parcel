@@ -13,6 +13,7 @@ import { registerDriverPayments, driverCashOn } from "./driverPaymentsMock";
 import { registerCustomer } from "./customerMock";
 import { registerVendor } from "./vendorMock";
 import { registerFleet, fleetCheckAssignable } from "./fleetMock";
+import { registerPeople, peopleCheckAssignable } from "./peopleMock";
 import { DEFAULT_PRICE_TABLE, estimateRoadKm, quoteFromTable, type DeliveryPriceTable } from "../utils/deliveryPricing";
 import { analyzeOffTask, checkDeliveries, normalizePoints, summarize, type DeliveryStop } from "../screens/RiderMap/trackUtils";
 
@@ -408,6 +409,7 @@ on("post", /^\/api-frontdesk\/delivery-pricing\/quote$/, ({ body }) => {
 });
 registerVendor(on, { parcels: PARCELS, offices: OFFICES, page, serialize: serializeParcel });
 registerFleet(on, { riders: RIDERS as any, offices: OFFICES as any, homeOfficeId: HOME_OFFICE.id, assignments: ASSIGNMENTS as any });
+registerPeople(on, { users: USERS as any, riders: RIDERS as any, offices: OFFICES as any, homeOfficeId: HOME_OFFICE.id, assignments: ASSIGNMENTS as any, fuelRequests: FUEL_REQUESTS as any });
 registerCustomer(on, { parcels: PARCELS, offices: OFFICES, serialize: serializeParcel, quote: (officeId: string, lat: number, lng: number, kg?: number) => mockDeliveryQuote(officeId, lat, lng, kg).price });
 
 // Everything through the drawer for a day: counter takings in, driver cash payouts and advances out.
@@ -482,6 +484,8 @@ on("post", /^\/api-frontdesk\/counter-cashup\/adjustments$/, ({ body }) => {
     return rec;
 });
 on("post", /^\/api-frontdesk\/assign-parcels$/, ({ body }) => {
+    // Proposed (people spec): under the BLOCK training policy, riders not signed off on controlled tasks can't take parcels.
+    peopleCheckAssignable(body?.riderId ?? "rider-1");
     // Proposed (fleet spec): under the BLOCK inspection policy the server refuses unready riders.
     fleetCheckAssignable(body?.riderId ?? "rider-1");
     const ids: string[] = body?.parcelIds ?? [];

@@ -10,7 +10,7 @@ import { isNativeApp } from "./platform";
 /** Screens where Back leaves the app (it goes to the background, like other Android apps). */
 const ROOT_PATHS = ["/rider/dashboard", "/login"];
 /** Rider tabs: Back from one of these goes to Deliveries. */
-const TAB_PATHS = ["/rider/history", "/rider/earnings", "/rider/vehicle", "/rider/fuel-request"];
+const TAB_PATHS = ["/rider/history", "/rider/earnings", "/rider/vehicle", "/rider/fuel-request", "/rider/me"];
 
 type BackHandler = () => void;
 const backStack: BackHandler[] = [];
