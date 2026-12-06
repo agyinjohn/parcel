@@ -2,6 +2,7 @@
  * The HR dashboard: its own area (/hr/…) with its own sidebar, for branch managers (their station) and HQ.
  */
 import React, { useState } from "react";
+import { RouteSuspense } from "../components/RouteSuspense";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { ArrowLeft, LogOut, X } from "lucide-react";
 import { Navbar } from "./Navbar";
@@ -73,7 +74,7 @@ export const HrLayout: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </aside>
             <div className="ml-0 flex min-w-0 flex-1 flex-col lg:ml-64">
                 <div className="sticky top-0 z-20 bg-white shadow-sm dark:bg-gray-900"><Navbar onMenuClick={() => setOpen(!open)} /></div>
-                <main className="flex-1">{children}</main>
+                <main className="flex-1"><RouteSuspense>{children}</RouteSuspense></main>
             </div>
         </div>
     );

@@ -1,15 +1,8 @@
-import { FleetHub } from "./screens/Fleet/FleetHub";
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy } from "react";
+import { RouteSuspense } from "./components/RouteSuspense";
 import { HrLayout } from "./layouts/HrLayout";
-import { RiderVehicle } from "./screens/RiderVehicle/RiderVehicle";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
-// HR screens (and the chart library they use) load only when opened, keeping the main download small.
-const PeopleHub = lazy(() => import("./screens/People/PeopleHub").then((m) => ({ default: m.PeopleHub })));
-const MyHR = lazy(() => import("./screens/People/MyHR").then((m) => ({ default: m.MyHR })));
-const Lazy = ({ children }: { children: ReactNode }) => (
-    <Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center text-sm text-gray-500" role="status">Loading…</div>}>{children}</Suspense>
-);
 import { isNativeApp } from "./native/platform";
 import { StationProvider } from "./contexts/StationContext";
 import { LocationProvider } from "./contexts/LocationContext";
@@ -32,71 +25,77 @@ import { ProtectedRoute } from "./components/ProtectedRoute";
 import { ScrollController } from "./components/ScrollController";
 import { Login } from "./screens/Login";
 import { Landing } from "./screens/Landing/Landing";
-import { Signup } from "./screens/Signup/Signup";
-import { VerifyEmail } from "./screens/VerifyEmail";
-import { ForgotPassword } from "./screens/ForgotPassword";
-import { PasswordRequestSent } from "./screens/PasswordRequestSent";
-import { ResetPassword } from "./screens/ResetPassword";
-import { ParcelRegistration } from "./screens/ParcelRegistration";
-import { PickupRequest } from "./screens/PickupRequest";
-import { ParcelCostsAndPOD } from "./screens/ParcelCostsAndPOD";
-import { ParcelReview } from "./screens/ParcelReview";
-import { ParcelSMSSuccess } from "./screens/ParcelSMSSuccess";
-import { ParcelSelection } from "./screens/ParcelSelection";
-import { ActiveDeliveries } from "./screens/ActiveDeliveries";
-import { RiderDashboard } from "./screens/RiderDashboard";
-import { RiderHistory } from "./screens/RiderHistory";
-import { RiderEarnings } from "./screens/RiderEarnings/RiderEarnings";
-import { Reconciliation } from "./screens/Reconciliation";
-import { ReconciliationConfirmation } from "./screens/ReconciliationConfirmation";
-import { FinancialDashboard } from "./screens/FinancialDashboard/FinancialDashboard";
-import { ShelfManagement } from "./screens/ShelfManagement/ShelfManagement";
-import { PreDeliveryQueue } from "./screens/CallCenter/PreDeliveryQueue/PreDeliveryQueue";
-import { PostDeliveryFollowUp } from "./screens/CallCenter/PostDeliveryFollowUp/PostDeliveryFollowUp";
-import { ParcelSearch } from "./screens/ParcelSearch/ParcelSearch";
-import { ParcelEdit } from "./screens/ParcelEdit";
 // import { AdminDashboard } from "./screens/Admin/AdminDashboard/AdminDashboard";
-import { StationManagement } from "./screens/Admin/StationManagement/StationManagement";
-import { UserManagement } from "./screens/Admin/UserManagement/UserManagement";
-import { SystemParcelOverview } from "./screens/Admin/SystemParcelOverview/SystemParcelOverview";
-import { FinancialReports } from "./screens/Admin/FinancialReports/FinancialReports";
-import { AdminReconciliation } from "./screens/Admin/AdminReconciliation/AdminReconciliation";
-import { AdminReconciliationAnalytics } from "./screens/Admin/AdminReconciliationAnalytics/AdminReconciliationAnalytics";
-import { Settings } from "./screens/Settings/Settings";
-import { BranchSettings } from "./screens/BranchSettings/BranchSettings";
-import { CounterCashUp } from "./screens/CounterCashUp/CounterCashUp";
-import { DriverPayments } from "./screens/DriverPayments/DriverPayments";
-import { PartnerApply } from "./screens/PartnerApply/PartnerApply";
-import { SendSms } from "./screens/SendSms/SendSms";
-import { PartnerRequests } from "./screens/Admin/PartnerRequests/PartnerRequests";
-import { PricingReview } from "./screens/Admin/PricingReview/PricingReview";
-import { CashReports } from "./screens/Admin/CashReports/CashReports";
 import { API_V2 } from "./config/api";
-import { Help } from "./screens/Help/Help";
-import { TenantSettings } from "./screens/Admin/TenantSettings/TenantSettings";
-import { Billing } from "./screens/Admin/Billing/Billing";
-import { DeliveryIncome } from "./screens/Admin/DeliveryIncome/DeliveryIncome";
-import { DeliveryAccountability } from "./screens/Admin/DeliveryAccountability/DeliveryAccountability";
-import { TenantManagement } from "./screens/Admin/TenantManagement/TenantManagement";
-import { CrossTenantAnalytics } from "./screens/Admin/CrossTenantAnalytics/CrossTenantAnalytics";
-import { CustomerParcelHub } from "./screens/CustomerParcelHub/CustomerParcelHub";
-import { ParcelTransfer } from "./screens/ParcelTransfer";
-import { OutgoingParcels } from "./screens/OutgoingParcels";
-import { IncomingParcels } from "./screens/IncomingParcels";
-import { DriverInboundReconciliation } from "./screens/DriverInboundReconciliation/DriverInboundReconciliation";
-import { DriverTrackerDetail } from "./screens/DriverInboundReconciliation/DriverTrackerDetail";
-import { SystemLogs } from "./screens/Admin/SystemLogs/SystemLogs";
-import { HomeDeliveryWatchlist } from "./screens/CallCenter/HomeDeliveryWatchlist/HomeDeliveryWatchlist";
-import RiderFuelRequest from "./screens/RiderFuelRequest";
-import AdminFuelRequests from "./screens/AdminFuelRequests";
-import AdminStatistics from "./screens/Admin/AdminStatistics";
-import { ReconciliationAnalytics } from "./screens/ReconciliationAnalytics";
-import { RiderDetail } from "./screens/ReconciliationAnalytics/RiderDetail";
-import { PartnerPortal } from "./screens/PartnerPortal/PartnerPortal";
-import { ParcelScan } from "./screens/ParcelScan/ParcelScan";
-import { AddressManagement } from "./screens/AddressManagement/AddressManagement";
-import { AdminFinancialDashboard } from "./screens/Admin/AdminFinancialDashboard";
-import { RiderMap } from "./screens/RiderMap";
+
+// Every screen except the landing and login pages loads on demand, so the first download stays small.
+const PeopleHub = lazy(() => import("./screens/People/PeopleHub").then((m) => ({ default: m.PeopleHub })));
+const MyHR = lazy(() => import("./screens/People/MyHR").then((m) => ({ default: m.MyHR })));
+const FleetHub = lazy(() => import("./screens/Fleet/FleetHub").then((m) => ({ default: m.FleetHub })));
+const RiderVehicle = lazy(() => import("./screens/RiderVehicle/RiderVehicle").then((m) => ({ default: m.RiderVehicle })));
+const Signup = lazy(() => import("./screens/Signup/Signup").then((m) => ({ default: m.Signup })));
+const VerifyEmail = lazy(() => import("./screens/VerifyEmail").then((m) => ({ default: m.VerifyEmail })));
+const ForgotPassword = lazy(() => import("./screens/ForgotPassword").then((m) => ({ default: m.ForgotPassword })));
+const PasswordRequestSent = lazy(() => import("./screens/PasswordRequestSent").then((m) => ({ default: m.PasswordRequestSent })));
+const ResetPassword = lazy(() => import("./screens/ResetPassword").then((m) => ({ default: m.ResetPassword })));
+const ParcelRegistration = lazy(() => import("./screens/ParcelRegistration").then((m) => ({ default: m.ParcelRegistration })));
+const PickupRequest = lazy(() => import("./screens/PickupRequest").then((m) => ({ default: m.PickupRequest })));
+const ParcelCostsAndPOD = lazy(() => import("./screens/ParcelCostsAndPOD").then((m) => ({ default: m.ParcelCostsAndPOD })));
+const ParcelReview = lazy(() => import("./screens/ParcelReview").then((m) => ({ default: m.ParcelReview })));
+const ParcelSMSSuccess = lazy(() => import("./screens/ParcelSMSSuccess").then((m) => ({ default: m.ParcelSMSSuccess })));
+const ParcelSelection = lazy(() => import("./screens/ParcelSelection").then((m) => ({ default: m.ParcelSelection })));
+const ActiveDeliveries = lazy(() => import("./screens/ActiveDeliveries").then((m) => ({ default: m.ActiveDeliveries })));
+const RiderDashboard = lazy(() => import("./screens/RiderDashboard").then((m) => ({ default: m.RiderDashboard })));
+const RiderHistory = lazy(() => import("./screens/RiderHistory").then((m) => ({ default: m.RiderHistory })));
+const RiderEarnings = lazy(() => import("./screens/RiderEarnings/RiderEarnings").then((m) => ({ default: m.RiderEarnings })));
+const Reconciliation = lazy(() => import("./screens/Reconciliation").then((m) => ({ default: m.Reconciliation })));
+const ReconciliationConfirmation = lazy(() => import("./screens/ReconciliationConfirmation").then((m) => ({ default: m.ReconciliationConfirmation })));
+const FinancialDashboard = lazy(() => import("./screens/FinancialDashboard/FinancialDashboard").then((m) => ({ default: m.FinancialDashboard })));
+const ShelfManagement = lazy(() => import("./screens/ShelfManagement/ShelfManagement").then((m) => ({ default: m.ShelfManagement })));
+const PreDeliveryQueue = lazy(() => import("./screens/CallCenter/PreDeliveryQueue/PreDeliveryQueue").then((m) => ({ default: m.PreDeliveryQueue })));
+const PostDeliveryFollowUp = lazy(() => import("./screens/CallCenter/PostDeliveryFollowUp/PostDeliveryFollowUp").then((m) => ({ default: m.PostDeliveryFollowUp })));
+const ParcelSearch = lazy(() => import("./screens/ParcelSearch/ParcelSearch").then((m) => ({ default: m.ParcelSearch })));
+const ParcelEdit = lazy(() => import("./screens/ParcelEdit").then((m) => ({ default: m.ParcelEdit })));
+const StationManagement = lazy(() => import("./screens/Admin/StationManagement/StationManagement").then((m) => ({ default: m.StationManagement })));
+const UserManagement = lazy(() => import("./screens/Admin/UserManagement/UserManagement").then((m) => ({ default: m.UserManagement })));
+const SystemParcelOverview = lazy(() => import("./screens/Admin/SystemParcelOverview/SystemParcelOverview").then((m) => ({ default: m.SystemParcelOverview })));
+const FinancialReports = lazy(() => import("./screens/Admin/FinancialReports/FinancialReports").then((m) => ({ default: m.FinancialReports })));
+const AdminReconciliation = lazy(() => import("./screens/Admin/AdminReconciliation/AdminReconciliation").then((m) => ({ default: m.AdminReconciliation })));
+const AdminReconciliationAnalytics = lazy(() => import("./screens/Admin/AdminReconciliationAnalytics/AdminReconciliationAnalytics").then((m) => ({ default: m.AdminReconciliationAnalytics })));
+const Settings = lazy(() => import("./screens/Settings/Settings").then((m) => ({ default: m.Settings })));
+const BranchSettings = lazy(() => import("./screens/BranchSettings/BranchSettings").then((m) => ({ default: m.BranchSettings })));
+const CounterCashUp = lazy(() => import("./screens/CounterCashUp/CounterCashUp").then((m) => ({ default: m.CounterCashUp })));
+const DriverPayments = lazy(() => import("./screens/DriverPayments/DriverPayments").then((m) => ({ default: m.DriverPayments })));
+const PartnerApply = lazy(() => import("./screens/PartnerApply/PartnerApply").then((m) => ({ default: m.PartnerApply })));
+const SendSms = lazy(() => import("./screens/SendSms/SendSms").then((m) => ({ default: m.SendSms })));
+const PartnerRequests = lazy(() => import("./screens/Admin/PartnerRequests/PartnerRequests").then((m) => ({ default: m.PartnerRequests })));
+const PricingReview = lazy(() => import("./screens/Admin/PricingReview/PricingReview").then((m) => ({ default: m.PricingReview })));
+const CashReports = lazy(() => import("./screens/Admin/CashReports/CashReports").then((m) => ({ default: m.CashReports })));
+const Help = lazy(() => import("./screens/Help/Help").then((m) => ({ default: m.Help })));
+const TenantSettings = lazy(() => import("./screens/Admin/TenantSettings/TenantSettings").then((m) => ({ default: m.TenantSettings })));
+const Billing = lazy(() => import("./screens/Admin/Billing/Billing").then((m) => ({ default: m.Billing })));
+const DeliveryIncome = lazy(() => import("./screens/Admin/DeliveryIncome/DeliveryIncome").then((m) => ({ default: m.DeliveryIncome })));
+const DeliveryAccountability = lazy(() => import("./screens/Admin/DeliveryAccountability/DeliveryAccountability").then((m) => ({ default: m.DeliveryAccountability })));
+const TenantManagement = lazy(() => import("./screens/Admin/TenantManagement/TenantManagement").then((m) => ({ default: m.TenantManagement })));
+const CrossTenantAnalytics = lazy(() => import("./screens/Admin/CrossTenantAnalytics/CrossTenantAnalytics").then((m) => ({ default: m.CrossTenantAnalytics })));
+const CustomerParcelHub = lazy(() => import("./screens/CustomerParcelHub/CustomerParcelHub").then((m) => ({ default: m.CustomerParcelHub })));
+const ParcelTransfer = lazy(() => import("./screens/ParcelTransfer").then((m) => ({ default: m.ParcelTransfer })));
+const OutgoingParcels = lazy(() => import("./screens/OutgoingParcels").then((m) => ({ default: m.OutgoingParcels })));
+const IncomingParcels = lazy(() => import("./screens/IncomingParcels").then((m) => ({ default: m.IncomingParcels })));
+const DriverInboundReconciliation = lazy(() => import("./screens/DriverInboundReconciliation/DriverInboundReconciliation").then((m) => ({ default: m.DriverInboundReconciliation })));
+const DriverTrackerDetail = lazy(() => import("./screens/DriverInboundReconciliation/DriverTrackerDetail").then((m) => ({ default: m.DriverTrackerDetail })));
+const SystemLogs = lazy(() => import("./screens/Admin/SystemLogs/SystemLogs").then((m) => ({ default: m.SystemLogs })));
+const HomeDeliveryWatchlist = lazy(() => import("./screens/CallCenter/HomeDeliveryWatchlist/HomeDeliveryWatchlist").then((m) => ({ default: m.HomeDeliveryWatchlist })));
+const RiderFuelRequest = lazy(() => import("./screens/RiderFuelRequest"));
+const AdminFuelRequests = lazy(() => import("./screens/AdminFuelRequests"));
+const AdminStatistics = lazy(() => import("./screens/Admin/AdminStatistics"));
+const ReconciliationAnalytics = lazy(() => import("./screens/ReconciliationAnalytics").then((m) => ({ default: m.ReconciliationAnalytics })));
+const RiderDetail = lazy(() => import("./screens/ReconciliationAnalytics/RiderDetail").then((m) => ({ default: m.RiderDetail })));
+const PartnerPortal = lazy(() => import("./screens/PartnerPortal/PartnerPortal").then((m) => ({ default: m.PartnerPortal })));
+const ParcelScan = lazy(() => import("./screens/ParcelScan/ParcelScan").then((m) => ({ default: m.ParcelScan })));
+const AddressManagement = lazy(() => import("./screens/AddressManagement/AddressManagement").then((m) => ({ default: m.AddressManagement })));
+const AdminFinancialDashboard = lazy(() => import("./screens/Admin/AdminFinancialDashboard").then((m) => ({ default: m.AdminFinancialDashboard })));
+const RiderMap = lazy(() => import("./screens/RiderMap").then((m) => ({ default: m.RiderMap })));
 
 const PARCEL_ROLES = ["FRONTDESK", "MANAGER"];
 const DELIVERY_ROLES = ["MANAGER", "CALLER"];
@@ -116,6 +115,7 @@ export const App = (): JSX.Element => {
                       <ShelfProvider>
                         <ToastProvider>
                           <BrowserRouter>
+                            <RouteSuspense>
                             <Routes>
                               {/* ── Auth ── */}
                               <Route path="/login" element={<Login />} />
@@ -177,10 +177,10 @@ export const App = (): JSX.Element => {
                               <Route path="/delivery/financial" element={<ProtectedRoute allowedRoles={["MANAGER"]}><DeliveryLayout><FinancialDashboard /></DeliveryLayout></ProtectedRoute>} />
                               <Route path="/delivery/fleet" element={<ProtectedRoute allowedRoles={["MANAGER"]}><DeliveryLayout><FleetHub /></DeliveryLayout></ProtectedRoute>} />
                               <Route path="/hr" element={<Navigate to="/hr/dashboard" replace />} />
-                              <Route path="/hr/:section" element={<ProtectedRoute allowedRoles={["MANAGER", ...ADMIN_ROLES]}><HrLayout><Lazy><PeopleHub /></Lazy></HrLayout></ProtectedRoute>} />
+                              <Route path="/hr/:section" element={<ProtectedRoute allowedRoles={["MANAGER", ...ADMIN_ROLES]}><HrLayout><PeopleHub /></HrLayout></ProtectedRoute>} />
                               <Route path="/delivery/people" element={<Navigate to="/hr/dashboard" replace />} />
-                              <Route path="/delivery/my-hr" element={<ProtectedRoute allowedRoles={DELIVERY_ROLES}><DeliveryLayout><Lazy><MyHR /></Lazy></DeliveryLayout></ProtectedRoute>} />
-                              <Route path="/parcel/my-hr" element={<ProtectedRoute allowedRoles={PARCEL_ROLES}><ParcelLayout><Lazy><MyHR /></Lazy></ParcelLayout></ProtectedRoute>} />
+                              <Route path="/delivery/my-hr" element={<ProtectedRoute allowedRoles={DELIVERY_ROLES}><DeliveryLayout><MyHR /></DeliveryLayout></ProtectedRoute>} />
+                              <Route path="/parcel/my-hr" element={<ProtectedRoute allowedRoles={PARCEL_ROLES}><ParcelLayout><MyHR /></ParcelLayout></ProtectedRoute>} />
                               <Route path="/delivery/fuel-requests" element={<ProtectedRoute allowedRoles={["MANAGER"]}><DeliveryLayout><AdminFuelRequests /></DeliveryLayout></ProtectedRoute>} />
                               <Route path="/delivery/call-center" element={<ProtectedRoute allowedRoles={DELIVERY_ROLES}><DeliveryLayout><PreDeliveryQueue /></DeliveryLayout></ProtectedRoute>} />
                               <Route path="/delivery/call-center/follow-up" element={<ProtectedRoute allowedRoles={["CALLER"]}><DeliveryLayout><PostDeliveryFollowUp /></DeliveryLayout></ProtectedRoute>} />
@@ -237,7 +237,7 @@ export const App = (): JSX.Element => {
                               <Route path="/rider/history" element={<ProtectedRoute allowedRoles={["RIDER"]}><RiderLayout><RiderHistory /></RiderLayout></ProtectedRoute>} />
                               <Route path="/rider/earnings" element={<ProtectedRoute allowedRoles={["RIDER"]}><RiderLayout><RiderEarnings /></RiderLayout></ProtectedRoute>} />
                               <Route path="/rider/vehicle" element={<ProtectedRoute allowedRoles={["RIDER"]}><RiderLayout><RiderVehicle /></RiderLayout></ProtectedRoute>} />
-                              <Route path="/rider/me" element={<ProtectedRoute allowedRoles={["RIDER"]}><RiderLayout><Lazy><MyHR /></Lazy></RiderLayout></ProtectedRoute>} />
+                              <Route path="/rider/me" element={<ProtectedRoute allowedRoles={["RIDER"]}><RiderLayout><MyHR /></RiderLayout></ProtectedRoute>} />
                               <Route path="/rider/fuel-request" element={<ProtectedRoute allowedRoles={["RIDER"]}><RiderLayout><RiderFuelRequest /></RiderLayout></ProtectedRoute>} />
 
                               {/* ════════════════════════════════
@@ -270,6 +270,7 @@ export const App = (): JSX.Element => {
                               <Route path="/help" element={<Navigate to="/parcel/help" replace />} />
                               <Route path="/admin/fuel-requests-old" element={<Navigate to="/admin/fuel-requests" replace />} />
                             </Routes>
+                            </RouteSuspense>
                             <ScrollController />
                           </BrowserRouter>
                         </ToastProvider>

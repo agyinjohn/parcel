@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { RouteSuspense } from "../components/RouteSuspense";
 import { Navbar } from "./Navbar";
 import { Sidebar } from "./Sidebar";
 import { UpdateNotificationPopup } from "../components/UpdateNotificationPopup";
@@ -21,7 +22,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                     <Navbar onMenuClick={toggleSidebar} />
                 </div>
                 <main className="flex-1 bg-gray-50 dark:bg-gray-950">
-                    {children}
+                    <RouteSuspense>{children}</RouteSuspense>
                 </main>
             </div>
         </div>

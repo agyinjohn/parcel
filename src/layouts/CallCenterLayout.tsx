@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { RouteSuspense } from "../components/RouteSuspense";
 import { useNavigate } from "react-router-dom";
 import { LogOut, Menu, X, PhoneIcon } from "lucide-react";
 import { useStation } from "../contexts/StationContext";
@@ -121,7 +122,7 @@ export const CallCenterLayout: React.FC<CallCenterLayoutProps> = ({ children }) 
             </header>
 
             <main className="flex-1 overflow-auto pb-6">
-                {children}
+                <RouteSuspense>{children}</RouteSuspense>
             </main>
         </div>
     );

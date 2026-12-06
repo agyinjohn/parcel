@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { RouteSuspense } from "../components/RouteSuspense";
 import { useNavigate, useLocation } from "react-router-dom";
 import { LogOut, Package, History, Wallet, Fuel, Building2, Mail, Bike, MapPinOff, RefreshCw, UserRound, ChevronRight } from "lucide-react";
 import { useStation } from "../contexts/StationContext";
@@ -251,7 +252,7 @@ export const RiderLayout: React.FC<RiderLayoutProps> = ({ children }) => {
 
             <main className="mx-auto max-w-md sm:max-w-xl lg:max-w-3xl px-4 pt-3 pb-[calc(var(--safe-area-inset-bottom,env(safe-area-inset-bottom))+6rem)] lg:pb-10">
                 <div key={`${location.pathname}:${refreshKey}`} className="rider-page-in">
-                    {children}
+                    <RouteSuspense>{children}</RouteSuspense>
                 </div>
             </main>
 

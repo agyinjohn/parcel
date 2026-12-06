@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { RouteSuspense } from "../components/RouteSuspense";
 import { Navbar } from "./Navbar";
 import { DeliverySidebar } from "./DeliverySidebar";
 import { UpdateNotificationPopup } from "../components/UpdateNotificationPopup";
@@ -19,7 +20,7 @@ export const DeliveryLayout: React.FC<DeliveryLayoutProps> = ({ children }) => {
                     <Navbar onMenuClick={() => setSidebarOpen(!sidebarOpen)} />
                 </div>
                 <main className="flex-1 bg-gray-50 dark:bg-gray-950">
-                    {children}
+                    <RouteSuspense>{children}</RouteSuspense>
                 </main>
             </div>
         </div>
