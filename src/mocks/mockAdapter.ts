@@ -14,6 +14,7 @@ import { registerCustomer } from "./customerMock";
 import { registerVendor } from "./vendorMock";
 import { registerFleet, fleetCheckAssignable } from "./fleetMock";
 import { registerPeople, peopleCheckAssignable } from "./peopleMock";
+import { registerContact } from "./contactMock";
 import { DEFAULT_PRICE_TABLE, estimateRoadKm, quoteFromTable, type DeliveryPriceTable } from "../utils/deliveryPricing";
 import { analyzeOffTask, checkDeliveries, normalizePoints, summarize, type DeliveryStop } from "../screens/RiderMap/trackUtils";
 
@@ -410,6 +411,7 @@ on("post", /^\/api-frontdesk\/delivery-pricing\/quote$/, ({ body }) => {
 registerVendor(on, { parcels: PARCELS, offices: OFFICES, page, serialize: serializeParcel });
 registerFleet(on, { riders: RIDERS as any, offices: OFFICES as any, homeOfficeId: HOME_OFFICE.id, assignments: ASSIGNMENTS as any });
 registerPeople(on, { users: USERS as any, riders: RIDERS as any, offices: OFFICES as any, homeOfficeId: HOME_OFFICE.id, assignments: ASSIGNMENTS as any, fuelRequests: FUEL_REQUESTS as any });
+registerContact(on, { parcels: PARCELS, offices: OFFICES as any, homeOfficeId: HOME_OFFICE.id });
 registerCustomer(on, { parcels: PARCELS, offices: OFFICES, serialize: serializeParcel, quote: (officeId: string, lat: number, lng: number, kg?: number) => mockDeliveryQuote(officeId, lat, lng, kg).price });
 
 // Everything through the drawer for a day: counter takings in, driver cash payouts and advances out.

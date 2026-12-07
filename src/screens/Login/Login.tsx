@@ -21,6 +21,7 @@ import { useStation, normalizeRole } from "../../contexts/StationContext";
 import authService from "../../services/authService";
 import { isCompanyNotActivated } from "../../utils/companyActivation";
 import { isNativeApp } from "../../native/platform";
+import { CC_LIVE } from "../Contact/ccSections";
 
 export const Login = (): JSX.Element => {
   const [showPassword, setShowPassword] = useState(false);
@@ -50,7 +51,7 @@ export const Login = (): JSX.Element => {
         } else if (userRole === "FRONTDESK") {
           navigate("/parcel/search", { replace: true });
         } else if (userRole === "CALLER") {
-          navigate("/delivery/call-center", { replace: true });
+          navigate(CC_LIVE ? "/cc/workspace" : "/delivery/call-center", { replace: true });
         } else if (userRole === "RIDER") {
           navigate("/rider/dashboard", { replace: true });
         } else if (userRole === "VENDOR") {
@@ -184,7 +185,7 @@ export const Login = (): JSX.Element => {
           } else if (normalizedRole === "FRONTDESK") {
             navigate("/parcel/search", { replace: true });
           } else if (normalizedRole === "CALLER") {
-            navigate("/delivery/call-center", { replace: true });
+            navigate(CC_LIVE ? "/cc/workspace" : "/delivery/call-center", { replace: true });
           } else if (normalizedRole === "RIDER") {
             navigate("/rider/dashboard", { replace: true });
           } else if (normalizedRole === "VENDOR") {

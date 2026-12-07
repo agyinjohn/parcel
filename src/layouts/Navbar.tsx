@@ -8,6 +8,7 @@ import { useStation } from "../contexts/StationContext";
 import { useTheme } from "../contexts/ThemeContext";
 import { API_V2 } from "../config/api";
 import { HR_SECTIONS } from "../screens/People/hrSections";
+import { CC_SECTIONS } from "../screens/Contact/ccSections";
 
 interface NavbarProps {
     onMenuClick: () => void;
@@ -110,7 +111,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onMenuClick }) => {
     const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
 
-    const hrSection = HR_SECTIONS.find((s) => location.pathname === `/hr/${s.key}`);
+    const hrSection = HR_SECTIONS.find((s) => location.pathname === `/hr/${s.key}`) ?? CC_SECTIONS.find((s) => location.pathname === `/cc/${s.key}`);
     const routeInfo = routeTitles[location.pathname] || (hrSection && { title: hrSection.title, description: hrSection.description }) || {
         title: "Parcel Management",
         description: "Manage parcel operations",

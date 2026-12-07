@@ -1,6 +1,7 @@
 import { lazy } from "react";
 import { RouteSuspense } from "./components/RouteSuspense";
 import { HrLayout } from "./layouts/HrLayout";
+import { CcLayout } from "./layouts/CcLayout";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
 import { isNativeApp } from "./native/platform";
@@ -29,6 +30,7 @@ import { Landing } from "./screens/Landing/Landing";
 import { API_V2 } from "./config/api";
 
 // Every screen except the landing and login pages loads on demand, so the first download stays small.
+const CcHub = lazy(() => import("./screens/Contact/CcHub").then((m) => ({ default: m.CcHub })));
 const PeopleHub = lazy(() => import("./screens/People/PeopleHub").then((m) => ({ default: m.PeopleHub })));
 const MyHR = lazy(() => import("./screens/People/MyHR").then((m) => ({ default: m.MyHR })));
 const FleetHub = lazy(() => import("./screens/Fleet/FleetHub").then((m) => ({ default: m.FleetHub })));
@@ -176,6 +178,8 @@ export const App = (): JSX.Element => {
                               <Route path="/delivery/rider-map" element={<ProtectedRoute allowedRoles={["MANAGER"]}><DeliveryLayout><RiderMap /></DeliveryLayout></ProtectedRoute>} />
                               <Route path="/delivery/financial" element={<ProtectedRoute allowedRoles={["MANAGER"]}><DeliveryLayout><FinancialDashboard /></DeliveryLayout></ProtectedRoute>} />
                               <Route path="/delivery/fleet" element={<ProtectedRoute allowedRoles={["MANAGER"]}><DeliveryLayout><FleetHub /></DeliveryLayout></ProtectedRoute>} />
+                              <Route path="/cc" element={<Navigate to="/cc/workspace" replace />} />
+                              <Route path="/cc/:section" element={<ProtectedRoute allowedRoles={["CALLER", "MANAGER", ...ADMIN_ROLES]}><CcLayout><CcHub /></CcLayout></ProtectedRoute>} />
                               <Route path="/hr" element={<Navigate to="/hr/dashboard" replace />} />
                               <Route path="/hr/:section" element={<ProtectedRoute allowedRoles={["MANAGER", ...ADMIN_ROLES]}><HrLayout><PeopleHub /></HrLayout></ProtectedRoute>} />
                               <Route path="/delivery/people" element={<Navigate to="/hr/dashboard" replace />} />
