@@ -16,6 +16,7 @@ import {
 import { mapsRouteLinks, formatMinutes } from "../../utils/routePlan";
 import { startNavigation } from "../../native/navigation";
 import { setRiderHasWork } from "../../native/riderTracking";
+import { isNativeApp } from "../../native/platform";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
 import { formatPhoneNumber, formatCurrency } from "../../utils/dataHelpers";
@@ -51,6 +52,7 @@ const mapUIToAssignmentStatus = (uiStatus: UIStatus): AssignmentStatus => {
 
 export const RiderDashboard = (): JSX.Element => {
     const { showToast } = useToast();
+    const native = isNativeApp();
     const { currentUser } = useStation();
 
     const [assignments, setAssignments] = useState<RiderAssignmentResponse[]>([]);
@@ -409,6 +411,24 @@ export const RiderDashboard = (): JSX.Element => {
         setShowDetailsModal(false);
         handleAssignmentStatusUpdate(a.assignmentId, "delivered", a.parcel.parcelId);
     };
+    /**
+     * Turn-by-turn to a stop. In the Android app this runs inside the app; when the rider arrives
+     * and taps "Record the delivery", the Confirm delivery sheet opens for that parcel.
+     */
+    const navigateTo = async (a: RiderAssignmentResponse) => {
+        const p = a.parcel;
+        if (!hasPin(p)) return;
+        const out = await startNavigation({
+            lat: p.receiverLatitude!,
+            lng: p.receiverLongitude!,
+            title: p.receiverName || "Delivery stop",
+            subtitle: destinationLabel(p) || "",
+        });
+        if (out.mode === "in-app" && out.status === "arrived") startDelivered(a);
+        else if (out.mode !== "in-app" && out.reason && out.reason !== "not_configured") {
+            showToast("In-app navigation isn't available right now, so Google Maps was opened.", "info");
+        }
+    };
     const startFailed = (a: RiderAssignmentResponse) => {
         setShowDetailsModal(false);
         handleAssignmentStatusUpdate(a.assignmentId, "delivery-failed", a.parcel.parcelId);
@@ -495,7 +515,7 @@ export const RiderDashboard = (): JSX.Element => {
                     {nextStop && (
                         <button
                             type="button"
-                            onClick={() => void startNavigation({ lat: nextStop.parcel.receiverLatitude!, lng: nextStop.parcel.receiverLongitude! })}
+                            onClick={() => void navigateTo(nextStop)}
                             className="mt-2.5 w-full min-h-11 rounded-xl bg-[#ea690c] px-3 py-2 text-white text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98]"
                         >
                             <Navigation className="w-4 h-4 shrink-0" />
@@ -517,7 +537,7 @@ export const RiderDashboard = (): JSX.Element => {
                                 className="h-9 rounded-xl border border-gray-200 bg-white text-neutral-800 text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98]"
                             >
                                 <Route className="w-4 h-4" />
-                                {routeLinks.length === 1 ? "Whole route in Maps" : `Stops ${l.from}–${l.to}`}
+                                {routeLinks.length === 1 ? "Whole route in Maps" : l.from === l.to ? `Stop ${l.from}` : `Stops ${l.from}–${l.to}`}
                             </a>
                         ))}
                     </div>
@@ -557,7 +577,11 @@ export const RiderDashboard = (): JSX.Element => {
                                             <IconAction href={telHref(p.recieverPhoneNumber)} label="Call recipient">
                                                 <Phone className="w-[18px] h-[18px]" />
                                             </IconAction>
-                                            <IconAction href={directionsHref(p)} label={hasPin(p) ? "Directions to the drop-off pin" : "Search the address in Maps"}>
+                                            <IconAction
+                                                href={directionsHref(p)}
+                                                label={hasPin(p) ? "Directions to the drop-off pin" : "Search the address in Maps"}
+                                                onClick={native && hasPin(p) ? () => void navigateTo(a) : undefined}
+                                            >
                                                 <Navigation className="w-[18px] h-[18px]" />
                                             </IconAction>
                                             <button

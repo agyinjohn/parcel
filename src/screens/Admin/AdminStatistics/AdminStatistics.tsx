@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Card, CardContent } from '../../../components/ui/card';
 import {
   TrendingUp,
@@ -18,6 +18,8 @@ import { BarChart } from '@mui/x-charts/BarChart';
 import { LineChart } from '@mui/x-charts/LineChart';
 import adminService, { DashboardStats } from '../../../services/adminService';
 import { useLocation } from '../../../contexts/LocationContext';
+
+const HrChartsSection = lazy(() => import('../../People/HrChartsSection').then((m) => ({ default: m.HrChartsSection })));
 
 type Range = '7d' | '30d' | '90d';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -535,6 +537,8 @@ const AdminStatistics: React.FC = () => {
             </Card>
           </div>
         )}
+
+        <Suspense fallback={<div className="py-8 text-center text-sm text-gray-500" role="status">Loading people &amp; training charts…</div>}><HrChartsSection officeId={officeId || undefined} /></Suspense>
       </div>
     </div>
   );

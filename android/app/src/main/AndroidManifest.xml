@@ -25,6 +25,19 @@
 
         </activity>
 
+        <!-- In-app turn-by-turn navigation (Google Navigation SDK). -->
+        <activity
+            android:name=".navigation.NavigationActivity"
+            android:theme="@style/AppTheme.NoActionBar"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode|density"
+            android:exported="false" />
+
+        <!-- Navigation SDK key: set GOOGLE_NAV_API_KEY when building (see docs/RIDER_APP.md). Empty = navigation opens Google Maps instead. -->
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${googleNavApiKey}" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

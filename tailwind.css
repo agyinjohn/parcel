@@ -280,8 +280,33 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
+@keyframes rider-page-in {
+  from { transform: translateY(6px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
 .rider-sheet-in { animation: rider-sheet-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 .rider-fade-in { animation: rider-fade-in 180ms ease-out; }
+.rider-page-in { animation: rider-page-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 @media (prefers-reduced-motion: reduce) {
-  .rider-sheet-in, .rider-fade-in { animation: none; }
+  .rider-sheet-in, .rider-fade-in, .rider-page-in { animation: none; }
+}
+
+/* Inside the Android app: behave like an app, not a web page. */
+html.native-app {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  overscroll-behavior-y: none;
+}
+html.native-app body {
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+/* Typing and copying still work where it matters. */
+html.native-app input,
+html.native-app textarea,
+html.native-app [contenteditable="true"],
+html.native-app .selectable {
+  -webkit-user-select: text;
+  user-select: text;
 }

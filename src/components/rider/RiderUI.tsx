@@ -5,6 +5,7 @@ import { useEffect, type ReactNode } from "react";
 import { MapPinIcon, PackageIcon, Phone, UserIcon, XIcon, Navigation } from "lucide-react";
 import type { RiderAssignmentResponse, RiderParcelResponse } from "../../services/riderService";
 import { formatCurrency, formatDateTime } from "../../utils/dataHelpers";
+import { pushBackHandler } from "../../native/appShell";
 
 export const parcelTotal = (p?: RiderParcelResponse | null) =>
     (p?.deliveryCost || 0) + (p?.pickUpCost || 0) + (p?.inboundCost || 0) + (p?.storageCost || 0);
@@ -59,9 +60,12 @@ export const BottomSheet = ({
         document.body.style.overflow = "hidden";
         const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
         window.addEventListener("keydown", onKey);
+        // Android app: the Back button closes the sheet.
+        const removeBack = pushBackHandler(onClose);
         return () => {
             document.body.style.overflow = prev;
             window.removeEventListener("keydown", onKey);
+            removeBack();
         };
     }, [open, onClose]);
 
@@ -122,15 +126,21 @@ export const parcelTone = (p?: RiderParcelResponse) =>
 export const parcelStatusLabel = (p?: RiderParcelResponse) =>
     p?.cancelled ? "Cancelled" : p?.returned ? "Returned" : p?.delivered ? "Delivered" : "To deliver";
 
-/** Square icon button used for call / directions. */
-export const IconAction = ({ href, label, children }: { href?: string; label: string; children: ReactNode }) => {
+/** Square icon button used for call / directions. `onClick`, when given, replaces following the link. */
+export const IconAction = ({ href, label, children, onClick }: { href?: string; label: string; children: ReactNode; onClick?: () => void }) => {
     return (
         <a
             href={href}
             target={href?.startsWith("http") ? "_blank" : undefined}
             rel="noreferrer"
             aria-label={label}
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => {
+                e.stopPropagation();
+                if (onClick) {
+                    e.preventDefault();
+                    onClick();
+                }
+            }}
             className={`h-10 w-10 shrink-0 rounded-xl flex items-center justify-center active:scale-95 transition bg-gray-100 text-gray-700 ${href ? "" : "opacity-40 pointer-events-none"}`}
         >
             {children}

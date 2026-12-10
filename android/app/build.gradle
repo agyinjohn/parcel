@@ -1,5 +1,18 @@
 apply plugin: 'com.android.application'
 
+def navApiKey() {
+    def key = System.getenv('GOOGLE_NAV_API_KEY') ?: (project.findProperty('GOOGLE_NAV_API_KEY') ?: '')
+    if (!key) {
+        def lp = rootProject.file('local.properties')
+        if (lp.exists()) {
+            def props = new Properties()
+            lp.withInputStream { props.load(it) }
+            key = props.getProperty('GOOGLE_NAV_API_KEY', '')
+        }
+    }
+    return key.toString().trim()
+}
+
 android {
     namespace = "com.mandm.parcelflow.rider"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -10,11 +23,20 @@ android {
         versionCode 1
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // Google Navigation SDK key (Android app key). From the GOOGLE_NAV_API_KEY environment variable,
+        // a -PGOOGLE_NAV_API_KEY=... property or local.properties. Empty: in-app navigation is off.
+        manifestPlaceholders = [googleNavApiKey: navApiKey()]
+        // Phones only: the Navigation SDK's map engine is large, so leave out the x86 (emulator) builds.
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
+    }
+    compileOptions {
+        // Required by the Navigation SDK.
+        coreLibraryDesugaringEnabled true
     }
     buildTypes {
         release {
@@ -36,6 +58,9 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // In-app turn-by-turn navigation. 7.9.x is the newest line that builds with AGP 8.13; 8.x needs AGP 9.
+    implementation "com.google.android.libraries.navigation:navigation:7.9.1"
+    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs_nio:2.1.5"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

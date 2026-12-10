@@ -20,6 +20,8 @@ import { Label } from "../../components/ui/label";
 import { useStation, normalizeRole } from "../../contexts/StationContext";
 import authService from "../../services/authService";
 import { isCompanyNotActivated } from "../../utils/companyActivation";
+import { isNativeApp } from "../../native/platform";
+import { CC_LIVE } from "../Contact/ccSections";
 
 export const Login = (): JSX.Element => {
   const [showPassword, setShowPassword] = useState(false);
@@ -32,6 +34,9 @@ export const Login = (): JSX.Element => {
   const [phoneValid, setPhoneValid] = useState<boolean | null>(null);
   const navigate = useNavigate();
   const { setUser, setStation, isAuthenticated, userRole } = useStation();
+  // In the Android rider app, the sign-in screen is the app's own (no website marketing or sign-up link).
+  const native = isNativeApp();
+
 
   // Redirect if already authenticated
   useEffect(() => {
@@ -46,7 +51,7 @@ export const Login = (): JSX.Element => {
         } else if (userRole === "FRONTDESK") {
           navigate("/parcel/search", { replace: true });
         } else if (userRole === "CALLER") {
-          navigate("/delivery/call-center", { replace: true });
+          navigate(CC_LIVE ? "/cc/workspace" : "/delivery/call-center", { replace: true });
         } else if (userRole === "RIDER") {
           navigate("/rider/dashboard", { replace: true });
         } else if (userRole === "VENDOR") {
@@ -165,7 +170,7 @@ export const Login = (): JSX.Element => {
           setStation(null);
         }
 
-        if (rememberMe) {
+        if (rememberMe || native) {
           localStorage.setItem("rememberMe", "true");
           localStorage.setItem("rememberedPhone", phoneNumber);
         }
@@ -180,7 +185,7 @@ export const Login = (): JSX.Element => {
           } else if (normalizedRole === "FRONTDESK") {
             navigate("/parcel/search", { replace: true });
           } else if (normalizedRole === "CALLER") {
-            navigate("/delivery/call-center", { replace: true });
+            navigate(CC_LIVE ? "/cc/workspace" : "/delivery/call-center", { replace: true });
           } else if (normalizedRole === "RIDER") {
             navigate("/rider/dashboard", { replace: true });
           } else if (normalizedRole === "VENDOR") {
@@ -282,18 +287,27 @@ export const Login = (): JSX.Element => {
       </div>
 
       {/* RIGHT SIDE - Login Form */}
-      <div className="flex w-full flex-1 items-start justify-center overflow-y-auto bg-white px-4 py-8 sm:items-center sm:px-6 lg:w-[55%] lg:min-h-screen lg:p-8">
+      <div className={native
+        ? "flex min-h-[100dvh] w-full flex-1 items-center justify-center bg-white px-6 pt-[var(--safe-area-inset-top,env(safe-area-inset-top))] pb-[calc(var(--safe-area-inset-bottom,env(safe-area-inset-bottom))+1rem)]"
+        : "flex w-full flex-1 items-start justify-center overflow-y-auto bg-white px-4 py-8 sm:items-center sm:px-6 lg:w-[55%] lg:min-h-screen lg:p-8"}>
         <div className="mx-auto w-full max-w-md min-w-0">
+          {native && (
+            <div className="mb-8 flex flex-col items-center text-center">
+              <img src="/parcelflow-icon-192.png" alt="" className="h-14 w-14 rounded-2xl" />
+              <h1 className="mt-4 text-2xl font-bold tracking-tight text-neutral-900">ParcelFlow Rider</h1>
+              <p className="mt-1 text-sm text-gray-500">Sign in to start your deliveries</p>
+            </div>
+          )}
           {/* Mobile logo */}
-          <div className="mb-8 flex items-center gap-3 min-w-0 lg:hidden">
+          <div className={`mb-8 flex items-center gap-3 min-w-0 lg:hidden ${native ? "hidden" : ""}`}>
             <div className="min-w-0">
               <BrandMark />
               <p className="mt-1 text-xs text-gray-500 sm:text-sm">Sign in to your company's workspace</p>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm sm:p-8">
-            <div className="mb-7">
+          <div className={native ? "" : "rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm sm:p-8"}>
+            <div className={native ? "hidden" : "mb-7"}>
               <h2 className="text-2xl font-extrabold tracking-tight text-neutral-900 sm:text-3xl">Welcome back</h2>
               <p className="mt-1.5 text-sm text-gray-500 sm:text-base">Sign in to access your dashboard.</p>
             </div>
@@ -381,8 +395,8 @@ export const Login = (): JSX.Element => {
                   )}
                 </div>
 
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pt-1">
-                  <label className="flex items-center gap-2 cursor-pointer group">
+                <div className={`flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pt-1 ${native ? "items-end" : ""}`}>
+                  <label className={`flex items-center gap-2 cursor-pointer group ${native ? "hidden" : ""}`}>
                     <input
                       type="checkbox"
                       checked={rememberMe}
@@ -418,6 +432,11 @@ export const Login = (): JSX.Element => {
                 </Button>
               </form>
 
+              {native ? (
+                <p className="mt-6 text-center text-xs text-gray-400">
+                  Can't sign in? Ask your station manager.
+                </p>
+              ) : (<>
               <p className="mt-6 text-center text-sm text-gray-500">
                 Don't have an account?{" "}
                 <Link to="/signup" className="font-semibold text-[#ea690c] hover:underline">
@@ -428,6 +447,7 @@ export const Login = (): JSX.Element => {
               <div className="mt-6 border-t border-gray-100 pt-5 text-center">
                 <p className="text-xs text-gray-400">Version 1.0.0 · Secure API Integration</p>
               </div>
+              </>)}
           </div>
         </div>
       </div>
