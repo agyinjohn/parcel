@@ -14,7 +14,7 @@ For the backend developer. This spec describes the server side of the new contac
 - Rules are tested in `src/utils/ccRules.test.ts`. Endpoint behaviour is tested in `src/mocks/contactMock.test.ts`.
 - The frontend calls the server through `src/services/contactService.ts`.
 
-**Telephony.** Agents call **from their own phones** for now. The app opens a `tel:` link and the agent records the outcome. No phone provider is needed to go live. Section 9 describes how to add a provider later without changing these endpoints.
+**Telephony.** Calls go through a phone provider: agents press Call in the app, and incoming calls ring in the app. That part is specified in **`docs/CONTACT_CENTRE_TELEPHONY_SPEC.md`** (see section 9). This spec works without it: until the provider is connected, agents call from their own phones with a `tel:` link and record the outcome, and that stays as the fallback when the provider is down.
 
 **Until this backend exists:**
 - Call-centre staff keep landing on the classic call screens (`/delivery/call-center`).
@@ -371,9 +371,9 @@ Ghana's Data Protection Act, 2012 (Act 843) applies:
 
 1. **Identity check before parcel details.** The scripts and the QA form require the agent to confirm who they're speaking to. Lookup results contain personal data, so log every `GET /customers/{phone}` with the user and time.
 2. **Need to know.** Managers see only their station. Agents see what they need for the call.
-3. **Call recording.** This applies only once a provider records calls. Act 843 is not clear on recording consent. Play or read `recordingNotice` at the start of recorded calls, give a way to opt out, keep recordings for a fixed period (we suggest 90 days unless a ticket needs them), and **get Ghanaian legal advice before switching recording on**.
+3. **Call recording** (details in the telephony spec, section 7). Act 843 is not clear on recording consent. Play or read `recordingNotice` at the start of recorded calls, give a way to opt out, keep recordings for a fixed period (we suggest 90 days unless a ticket needs them), and **get Ghanaian legal advice before switching recording on**.
 4. **Retention.** Keep interactions and tickets as long as parcel records. Delete or anonymise them under the same rules.
-5. **Number masking** (customer and rider talking without seeing each other's numbers) isn't offered by Ghana-based providers we found. It would need an international provider (see section 9).
+5. **Number masking** (customer and rider talking without seeing each other's numbers) isn't offered by Ghana-based providers we found. It would need an international provider.
 
 ---
 
@@ -387,35 +387,20 @@ Ghana's Data Protection Act, 2012 (Act 843) applies:
 
 ---
 
-## 9. Adding a phone provider later
+## 9. Calls through a phone provider
 
-Today the agent taps a `tel:` link and records the outcome. That gives the reach rate, outcomes and handle time (from the agent's timer), but no recordings and no automatic call logging.
+This is specified in full in **`docs/CONTACT_CENTRE_TELEPHONY_SPEC.md`**:
+- how a call passes through the app, our backend and the provider;
+- outgoing and incoming calls step by step, including routing, queues, missed calls and after-hours callbacks;
+- the `Call` record, endpoints, live events and provider notifications;
+- recordings, security, failure handling and build order.
 
-When the client is ready, add a provider behind the same screens:
-
-| Provider | What it offers (Ghana) | Notes |
-|---|---|---|
-| **Africa's Talking** (Voice) | Local numbers, outbound and inbound, queues, IVR, recording, call-status webhooks. | African provider with local billing. Good first choice. |
-| **Twilio** | Ghana numbers (about **$27/month** each); calls about **$0.1355/min** outbound to mobiles; recording about $0.0025/min. Voice SDK for calling from the browser. | Most complete API. Prices are in USD. |
-| **Arkesel** | Voice broadcast (recorded messages) and SMS. | Useful for mass reminders, not agent calls. |
-| **Hubtel / mNotify** | SMS and payments; telephony through partners. | Check what's current with them. |
-
-How to add a provider:
-
-1. **Click-to-call.**
-   - Add `POST /tasks/{id}/dial { phone }`, which asks the provider to ring the agent's phone (or browser) and then the customer.
-   - Return `{ providerCallId }`. The frontend already starts its timer on dial.
-   - Keep the `tel:` link as a fallback.
-2. **Call webhook.**
-   - On answer, completion or no answer, update the interaction with the real `startedAt`/`endedAt`, `reached`, `providerCallId`, and `recordingUrl` when available.
-   - The agent still chooses the outcome.
-   - A webhook "no answer" can pre-fill `NO_ANSWER`.
-3. **Inbound.**
-   - The provider calls a webhook on an incoming call.
-   - Look up the number (`/customers/{phone}`) and push "incoming call" to an available agent: WebSocket or polling of `/agents/me`.
-   - The frontend's Inbound button takes the number today, so adding a push is the only change.
-4. **Recordings.** Show recordings in QA instead of side-by-side listening. Follow section 7 first.
-5. **Phone numbers.** Store numbers per station in settings. Use the station's number as caller ID so customers recognise it.
+What it changes in this spec:
+- `POST /tasks/{id}/attempt`, `POST /interactions/inbound` and ticket notes with `contacted: true` accept a `callId`. The call's real times replace the agent's timer.
+- `Interaction` gains `callId`, `answered`, `talkSeconds`, `recordingAvailable` and `outcomeMismatch`.
+- `GET /agents/me` gains `device` and `currentCall`; an agent with an unsaved outcome can't go `AVAILABLE`.
+- The board and reports gain queue, service-level and cost figures.
+- Settings gain the telephony fields; templates gain `tpl-missed-inbound`.
 
 ---
 
@@ -460,6 +445,7 @@ Prices change. Check them with the provider before committing.
 4. Tickets and their jobs (sections 4.4, 5).
 5. Board and reports (section 4.5).
 6. QA, knowledge base and templates (sections 4.6–4.7).
-7. Later: phone provider (section 9) and WhatsApp (section 10).
+7. Phone provider: follow the telephony spec's own build order (T0–T5). T0 (choosing the provider) can start now; T1 needs steps 1 and 2; T3 (incoming) needs step 3.
+8. Later: WhatsApp (section 10).
 
 To check your server against the frontend, point the app at it and use the workspace, complaints, board and quality pages as each role. Also run the same scenarios as `src/mocks/contactMock.test.ts` against your endpoints.
