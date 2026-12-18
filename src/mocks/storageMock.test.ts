@@ -21,8 +21,7 @@ const err = async (p: Promise<unknown>) => {
 const photo = async (c: AxiosInstance, kind = "OVERALL") => {
     const f = new FormData();
     f.append("file", new Blob(["x"], { type: "image/jpeg" }), "p.jpg");
-    f.append("kind", kind);
-    return (await c.post("/photos", f)).data.photoId as string;
+    return (await c.post("/photos", f, { params: { kind } })).data.photoId as string;
 };
 const newBooking = async (c: AxiosInstance, over: Record<string, any> = {}) => ({
     facilityId: "fac-legon",
@@ -78,6 +77,16 @@ describe("storage hub sample backend", () => {
         expect(r.items).toHaveLength(3);
         expect(JSON.stringify(r)).not.toMatch(/locationId|receivedByName|byName|studentId/);
         expect(JSON.stringify(r)).not.toContain(body.customer.phone.slice(3));
+    });
+
+    it("reads the photo type from the query only, like the real server", async () => {
+        const f = () => { const x = new FormData(); x.append("file", new Blob(["x"], { type: "image/jpeg" }), "p.jpg"); return x; };
+        expect((await admin.post("/photos", f(), { params: { kind: "DAMAGE" } })).data.kind).toBe("DAMAGE");
+        const both = f();
+        both.append("kind", "DAMAGE");
+        const e = await err(admin.post("/photos", both, { params: { kind: "DAMAGE" } }));
+        expect(e.status).toBe(400);
+        expect(e.message).toBe("Choose what the photo shows.");
     });
 
     it("rejects an intake without photos or consent", async () => {

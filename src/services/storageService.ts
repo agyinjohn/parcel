@@ -355,7 +355,8 @@ class StorageService {
         try {
             const form = new FormData();
             form.append("file", file, file.name || "photo.jpg");
-            form.append("kind", kind);
+            // `kind` goes in the query only (as the API docs say). Sent in the form as well, the server reads
+            // both values as "OVERALL,OVERALL" and rejects it with "Choose what the photo shows".
             // No Content-Type here: the browser adds multipart/form-data with its boundary.
             const r = await this.c.post("/photos", form, {
                 params: { kind }, headers: { "Content-Type": undefined }, timeout: 90000,

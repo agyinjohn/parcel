@@ -401,7 +401,10 @@ export const registerStorage = (on: On) => {
     on("post", new RegExp(`${BASE}/photos$`), ({ body, config }) => {
         const who = whoFrom(config);
         const file = body instanceof FormData ? body.get("file") : null;
-        const kind = String(config.params?.kind ?? (body instanceof FormData ? body.get("kind") : null) ?? "OVERALL") as PhotoKind;
+        // Like Spring's @RequestParam: a kind in both the query and the form is read as "A,B" and rejected.
+        const kinds = [config.params?.kind, body instanceof FormData ? body.get("kind") : null].filter((k) => k != null).map(String);
+        const kind = (kinds.length ? kinds.join(",") : "OVERALL") as PhotoKind;
+        if (!["OVERALL", "DETAIL", "DAMAGE", "SEAL", "LABEL", "EVIDENCE", "OTHER"].includes(kind)) fail(400, "Choose what the photo shows.");
         if (!(file instanceof Blob)) fail(400, "No photo was sent.");
         if ((file as Blob).size > 8 * 1024 * 1024) fail(400, "Photos must be under 8 MB.");
         if (!/^image\//.test((file as Blob).type)) fail(400, "That isn't a photo.");
