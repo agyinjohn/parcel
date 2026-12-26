@@ -24,7 +24,7 @@ interface Props {
 
 export const EditParcelModal = ({ parcel, onClose, onSaved }: Props) => {
     const { showToast } = useToast();
-    const { stations, loading: stationsLoading, error: stationsError } = useVendorStations();
+    const { stations, loading: stationsLoading, error: stationsError, empty: noStations, retry: retryStations } = useVendorStations();
     const [form, setForm] = useState(() => parcelToEditForm(parcel));
     const [formErrors, setFormErrors] = useState<Partial<Record<string, string>>>({});
     const [submitting, setSubmitting] = useState(false);
@@ -129,7 +129,8 @@ export const EditParcelModal = ({ parcel, onClose, onSaved }: Props) => {
                                     <option value={form.stationId}>{parcel.station || form.stationId}</option>
                                 )}
                             </select>
-                            {stationsError && <p className="text-xs text-red-500">{stationsError}</p>}
+                            {stationsError && <p className="text-xs text-red-500">{stationsError} <button type="button" onClick={() => void retryStations()} className="font-semibold underline">Try again</button></p>}
+                            {noStations && <p className="text-xs text-amber-700">No stations are set up for your account yet. Ask the company admin to add stations, or to check your partner account. <button type="button" onClick={() => void retryStations()} className="font-semibold underline">Try again</button></p>}
                             {formErrors.stationId && <p className="text-xs text-red-500">{formErrors.stationId}</p>}
                         </div>
 

@@ -15,6 +15,7 @@ export const USERS = {
     driver: "0200000013",
     auditor: "0200000015",
     finance: "0200000014",
+    vendor: "0200000007",
 } as const;
 
 export const login = async (page: Page, who: keyof typeof USERS) => {

@@ -3,7 +3,7 @@ import { useLocation as useStationLocations } from "../../contexts/LocationConte
 import type { VendorStation } from "./partnerData";
 
 export const useVendorStations = () => {
-    const { stations, loading, error } = useStationLocations();
+    const { stations, loading, error, refreshLocations } = useStationLocations();
 
     const vendorStations = useMemo<VendorStation[]>(
         () => stations.map((station) => ({
@@ -17,6 +17,9 @@ export const useVendorStations = () => {
     return {
         stations: vendorStations,
         loading,
-        error: error ? "Failed to load stations" : null,
+        error: error ? "Couldn't load the stations. Check your connection and tap Try again." : null,
+        /** Signed in and loaded, but the company has no stations set up yet. */
+        empty: !loading && !error && vendorStations.length === 0,
+        retry: refreshLocations,
     };
 };
