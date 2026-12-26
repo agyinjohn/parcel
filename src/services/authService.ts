@@ -1,6 +1,10 @@
 import axios, { AxiosInstance } from 'axios';
 import { API_ENDPOINTS } from '../config/api';
 
+/** Fired when someone signs in or out, so per-user data (e.g. the station list) reloads. */
+export const AUTH_CHANGED_EVENT = "pf-auth-changed";
+const announceAuthChange = () => { try { window.dispatchEvent(new Event(AUTH_CHANGED_EVENT)); } catch { /* not in a browser */ } };
+
 const API_BASE_URL = API_ENDPOINTS.USER;
 
 interface LoginCredentials {
@@ -248,6 +252,7 @@ class AuthService {
      * Logout user
      */
     logout(): void {
+        const wasSignedIn = !!localStorage.getItem(this.tokenKey);
         localStorage.removeItem(this.tokenKey);
         localStorage.removeItem(this.refreshTokenKey);
         localStorage.removeItem(this.userKey);
@@ -256,6 +261,7 @@ class AuthService {
         localStorage.removeItem('cached_locations');
         localStorage.removeItem('cached_stations');
         localStorage.removeItem('cached_locations_timestamp');
+        if (wasSignedIn) announceAuthChange();
     }
 
     /**
@@ -298,7 +304,10 @@ class AuthService {
      * Set user
      */
     private setUser(user: any): void {
+        const before = this.getUser()?.id;
         localStorage.setItem(this.userKey, JSON.stringify(user));
+        // A different person signed in: screens that load per-user data (stations, …) start again.
+        if (user?.id !== before) announceAuthChange();
     }
 
     /**

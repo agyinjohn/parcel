@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useCallback, useEffect } from "react";
 import locationService from "../services/locationService";
+import authService, { AUTH_CHANGED_EVENT } from "../services/authService";
 
 interface Station {
     id: string;
@@ -107,6 +108,7 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const [lastFetchTime, setLastFetchTime] = useState<number | null>(cachedData?.timestamp || null);
     const [retryCount, setRetryCount] = useState(0);
     const [error, setError] = useState(false);
+    const [reloadTick, setReloadTick] = useState(0);
 
     const loadLocations = useCallback(async (forceRefresh = false) => {
         // Check if we have cached data and it's still valid
@@ -116,6 +118,10 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             console.log('Using cached stations data');
             return;
         }
+
+        // Nobody signed in yet (e.g. the login page): the server refuses the list, so don't try (and don't
+        // use up the retries). It loads when someone signs in.
+        if (!authService.getToken()) { setLoading(false); setError(false); return; }
 
         // Show loading when there's no data
         const isInitialLoad = locations.length === 0;
@@ -206,6 +212,27 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return () => clearInterval(refreshInterval);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+
+    // Someone signed in or out: drop the old list (it belongs to the previous user's company) and load afresh.
+    useEffect(() => {
+        const onAuth = () => {
+            setLocations([]);
+            setStations([]);
+            setLastFetchTime(null);
+            setRetryCount(0);
+            setError(false);
+            clearStorage();
+            if (authService.getToken()) { setLoading(true); setReloadTick((n) => n + 1); }
+            else setLoading(false);
+        };
+        window.addEventListener(AUTH_CHANGED_EVENT, onAuth);
+        return () => window.removeEventListener(AUTH_CHANGED_EVENT, onAuth);
+    }, []);
+    // Runs after the reset above has taken effect, so loadLocations sees the empty state.
+    useEffect(() => {
+        if (reloadTick > 0) loadLocations(true);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [reloadTick]);
 
     // Retry mechanism when initial load fails - keep loading indicator active
     useEffect(() => {

@@ -39,7 +39,7 @@ export const SendParcelsPage = () => {
 
   const vendor = getVendorSessionProfile();
 
-  const { stations, loading: stationsLoading, error: stationsError } = useVendorStations();
+  const { stations, loading: stationsLoading, error: stationsError, empty: noStations, retry: retryStations } = useVendorStations();
 
 
 
@@ -640,7 +640,8 @@ export const SendParcelsPage = () => {
                     <option key={s.id} value={s.id}>{s.name}{s.location ? ` — ${s.location}` : ""}</option>
                   ))}
                 </select>
-                {stationsError && <p className="text-xs text-red-500">{stationsError}</p>}
+                {stationsError && <p className="text-xs text-red-500">{stationsError} <button type="button" onClick={() => void retryStations()} className="font-semibold underline">Try again</button></p>}
+                {noStations && <p className="text-xs text-amber-700">No stations are set up for your account yet. Ask the company admin to add stations, or to check your partner account. <button type="button" onClick={() => void retryStations()} className="font-semibold underline">Try again</button></p>}
                 {formErrors.stationId && <p className="text-xs text-red-500">{formErrors.stationId}</p>}
               </div>
 

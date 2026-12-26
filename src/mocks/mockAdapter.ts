@@ -173,7 +173,12 @@ on("post", /^\/api-user\/login$/, ({ body }) => {
 on("post", /\/auth\/refresh-token$/, () => ({ token: "mock-token-refreshed" }));
 
 // ── Offices, locations, shelves ─────────────────────────────────
-on("get", /^\/api\/offices\/locations$/, () => locationsWithOffices());
+// Like the real server: refused without a signed-in user (a 403 from Spring Security).
+const signedIn = (config: any) => /^Bearer \S+/.test(String(config?.headers?.Authorization ?? config?.headers?.get?.("Authorization") ?? ""));
+on("get", /^\/api\/offices\/locations$/, ({ config }) => {
+    if (!signedIn(config)) throw { status: 403, message: "Forbidden" };
+    return locationsWithOffices();
+});
 on("get", /^\/api\/offices\/locations?\/([^/]+)$/, ({ match }) => locationsWithOffices().find((l) => l.id === match[1]));
 on("get", /^\/api-user\/shelf\/office\/([^/]+)$/, ({ match }) => SHELVES.filter((s) => s.office.id === match[1]));
 
